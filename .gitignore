@@ -1,6 +1,64 @@
-.venv/
+
+# ============================================================
+# SEO AUDITOR - GIT IGNORE
+# ============================================================
+
+# Python bytecode and cache
 __pycache__/
 *.py[cod]
-output/*
-logs/*
+*$py.class
+*.pyd
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+
+# Python packaging and build artifacts
+build/
+dist/
+*.egg-info/
+.eggs/
+wheels/
+pip-wheel-metadata/
+
+# Environment variables and secrets
 .env
+.env.*
+!.env.example
+
+# Generated crawl output and reports
+output/*
+!output/.gitkeep
+
+# Application logs
+logs/*
+!logs/.gitkeep
+*.log
+
+# Temporary and backup files
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+
+# IDE and editor settings
+.idea/
+.vscode/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Type checker and linter caches
+.mypy_cache/
+.ruff_cache/
+
+# Coverage and debugging artifacts
+.coverage
+coverage.xml
+htmlcov/

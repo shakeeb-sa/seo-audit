@@ -1,5 +1,31 @@
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "seo-auditor"
 version = "0.1.0"
-description = "Modular command-line SEO auditing tool"
+description = "A comprehensive modular command-line SEO auditing tool."
+readme = "README.md"
 requires-python = ">=3.11"
+dynamic = ["dependencies"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = [
+    "config*",
+    "cli*",
+    "crawler*",
+    "extraction*",
+    "analysis*",
+    "storage*",
+    "reporting*",
+    "utils*",
+]
+
+[tool.setuptools.package-data]
+reporting = ["templates/*.html"]

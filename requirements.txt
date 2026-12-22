@@ -1,18 +1,39 @@
-httpx
-playwright
-playwright-stealth
-beautifulsoup4
-lxml
-pandas
-openpyxl
-networkx
-datasketch
-tqdm
-axe-playwright-python
-sslyze
-pydantic
-typer
-jinja2
-Pillow
-tldextract
-trafilatura
+# SEO Auditor runtime dependencies
+# Python: 3.11+
+# Install inside the project virtual environment:
+#   python -m pip install -r requirements.txt
+#
+# Version ranges constrain major versions while allowing compatible patch/minor updates.
+
+# HTTP crawling and browser rendering
+httpx>=0.27,<1.0
+playwright>=1.50,<2.0
+
+# HTML and XML parsing
+beautifulsoup4>=4.12,<5.0
+lxml>=5.3,<7.0
+
+# Data processing and Excel reporting
+pandas>=2.2,<4.0
+openpyxl>=3.1,<4.0
+
+# Crawl graph and duplicate-content analysis
+networkx>=3.4,<4.0
+datasketch>=1.6,<2.0
+
+# CLI and application configuration
+tqdm>=4.66,<5.0
+pydantic>=2.10,<3.0
+typer>=0.15,<1.0
+
+# HTML dashboard and content extraction
+jinja2>=3.1,<4.0
+trafilatura>=2.0,<3.0
+
+# Domain and image metadata utilities
+tldextract>=5.1,<6.0
+Pillow>=11.0,<13.0
+
+# Accessibility and TLS analysis
+axe-playwright-python>=0.1.10,<0.2
+sslyze>=6.0,<8.0
