@@ -1,5 +1,3807 @@
-<!doctype html>
+
+<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><title>SEO Auditor</title></head>
-<body><h1>SEO Auditor Dashboard Template</h1></body>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>
+        SEO Audit Dashboard
+        {% if metadata is defined and metadata.target_site is defined %}
+            - {{ metadata.target_site }}
+        {% endif %}
+    </title>
+
+    <meta
+        name="description"
+        content="Local SEO audit dashboard showing crawl coverage, pages, links, resources, SEO findings and diagnostics."
+    >
+
+    <meta name="robots" content="noindex, nofollow">
+
+    <style>
+        /* ==================================================
+           1. DESIGN SYSTEM
+        ================================================== */
+
+        :root {
+            color-scheme: light;
+
+            --background: #f4f6fa;
+            --surface: #ffffff;
+            --surface-alt: #f8fafc;
+
+            --primary: #2457a7;
+            --primary-dark: #17365d;
+            --primary-light: #e9f1fc;
+
+            --text: #202b3c;
+            --muted: #718096;
+
+            --border: #e2e8f0;
+
+            --success: #16845b;
+            --success-bg: #e4f5ed;
+
+            --danger: #c0392b;
+            --danger-bg: #fdecea;
+
+            --warning: #a66a00;
+            --warning-bg: #fff3d8;
+
+            --info: #2863a8;
+            --info-bg: #e8f1fc;
+
+            --purple: #7045a5;
+            --purple-bg: #f0eafb;
+
+            --sidebar-width: 245px;
+
+            --radius: 12px;
+
+            --shadow:
+                0 2px 8px rgba(20, 40, 70, 0.045);
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            margin: 0;
+            background: var(--background);
+            color: var(--text);
+
+            font-family:
+                Inter,
+                -apple-system,
+                BlinkMacSystemFont,
+                "Segoe UI",
+                sans-serif;
+
+            font-size: 14px;
+            line-height: 1.55;
+        }
+
+        button,
+        input,
+        select {
+            font: inherit;
+        }
+
+        button {
+            cursor: pointer;
+        }
+
+        a {
+            color: var(--primary);
+            text-decoration: none;
+        }
+
+        a:hover {
+            text-decoration: underline;
+        }
+
+        .muted {
+            color: var(--muted);
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        .nowrap {
+            white-space: nowrap;
+        }
+
+        .truncate {
+            max-width: 320px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+
+        /* ==================================================
+           2. MAIN LAYOUT
+        ================================================== */
+
+        .app {
+            min-height: 100vh;
+        }
+
+        .sidebar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            bottom: 0;
+
+            width: var(--sidebar-width);
+
+            background: var(--primary-dark);
+            color: #fff;
+
+            padding: 24px 16px;
+
+            overflow-y: auto;
+            z-index: 100;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+
+            padding: 4px 10px 26px;
+
+            border-bottom:
+                1px solid rgba(255,255,255,.15);
+        }
+
+        .brand-icon {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+
+            width: 40px;
+            height: 40px;
+
+            border-radius: 11px;
+
+            background: #2d64ae;
+
+            font-size: 20px;
+            font-weight: 800;
+        }
+
+        .brand-name {
+            font-size: 16px;
+            font-weight: 750;
+            letter-spacing: -.3px;
+        }
+
+        .brand-subtitle {
+            display: block;
+            color: #b9cbe3;
+            font-size: 11px;
+        }
+
+        .nav-heading {
+            margin: 26px 10px 10px;
+
+            color: #9db3d1;
+
+            font-size: 10px;
+            font-weight: 750;
+
+            letter-spacing: 1.2px;
+            text-transform: uppercase;
+        }
+
+        .nav-list {
+            display: grid;
+            gap: 5px;
+        }
+
+        .nav-link {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+
+            padding: 11px 12px;
+
+            border-radius: 8px;
+
+            color: #dce7f6;
+
+            font-size: 13px;
+            font-weight: 550;
+
+            text-decoration: none;
+
+            transition:
+                background .15s ease,
+                color .15s ease;
+        }
+
+        .nav-link:hover,
+        .nav-link.active {
+            background: rgba(255,255,255,.13);
+            color: #fff;
+            text-decoration: none;
+        }
+
+        .nav-icon {
+            width: 21px;
+            text-align: center;
+            font-size: 16px;
+        }
+
+        .nav-count {
+            margin-left: auto;
+
+            padding: 2px 7px;
+
+            border-radius: 20px;
+
+            background: rgba(255,255,255,.13);
+
+            color: #fff;
+
+            font-size: 10px;
+        }
+
+        .sidebar-footer {
+            position: absolute;
+            bottom: 20px;
+            left: 18px;
+            right: 18px;
+
+            padding-top: 15px;
+
+            border-top:
+                1px solid rgba(255,255,255,.15);
+
+            color: #a9bdd6;
+            font-size: 11px;
+        }
+
+        .main {
+            margin-left: var(--sidebar-width);
+            min-width: 0;
+        }
+
+        .topbar {
+            position: sticky;
+            top: 0;
+            z-index: 50;
+
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 16px;
+
+            min-height: 68px;
+
+            padding: 12px 30px;
+
+            background: rgba(255,255,255,.96);
+
+            border-bottom:
+                1px solid var(--border);
+
+            backdrop-filter: blur(10px);
+        }
+
+        .topbar-title {
+            font-weight: 700;
+            font-size: 15px;
+        }
+
+        .topbar-right {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .content {
+            max-width: 1800px;
+            margin: 0 auto;
+            padding: 28px 30px 60px;
+        }
+
+        .page-section {
+            display: none;
+            scroll-margin-top: 90px;
+        }
+
+        .page-section.active {
+            display: block;
+        }
+
+
+        /* ==================================================
+           3. PAGE HEADERS
+        ================================================== */
+
+        .page-heading {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            flex-wrap: wrap;
+            gap: 18px;
+
+            margin-bottom: 25px;
+        }
+
+        .page-heading h1 {
+            margin: 0 0 5px;
+
+            font-size: 25px;
+            font-weight: 760;
+            letter-spacing: -.7px;
+        }
+
+        .page-heading p {
+            margin: 0;
+            color: var(--muted);
+        }
+
+        .heading-actions {
+            display: flex;
+            gap: 9px;
+            flex-wrap: wrap;
+        }
+
+        .site-information {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+
+            margin-top: 13px;
+
+            color: var(--muted);
+            font-size: 12px;
+        }
+
+        .site-information span {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+
+        /* ==================================================
+           4. BUTTONS
+        ================================================== */
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+
+            padding: 9px 14px;
+
+            border: 1px solid var(--border);
+            border-radius: 8px;
+
+            background: var(--surface);
+
+            color: var(--text);
+
+            font-size: 12px;
+            font-weight: 650;
+
+            transition: .15s ease;
+        }
+
+        .btn:hover {
+            background: var(--surface-alt);
+            text-decoration: none;
+        }
+
+        .btn-primary {
+            background: var(--primary);
+            border-color: var(--primary);
+            color: #fff;
+        }
+
+        .btn-primary:hover {
+            background: var(--primary-dark);
+            color: #fff;
+        }
+
+        .btn-small {
+            padding: 6px 10px;
+            font-size: 11px;
+        }
+
+
+        /* ==================================================
+           5. CARDS AND KPI
+        ================================================== */
+
+        .grid {
+            display: grid;
+            gap: 16px;
+        }
+
+        .kpi-grid {
+            grid-template-columns:
+                repeat(4, minmax(0, 1fr));
+
+            margin-bottom: 22px;
+        }
+
+        .card {
+            min-width: 0;
+
+            background: var(--surface);
+
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+
+            box-shadow: var(--shadow);
+        }
+
+        .card-body {
+            padding: 20px;
+        }
+
+        .kpi-card {
+            padding: 19px 20px;
+        }
+
+        .kpi-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+
+            margin-bottom: 14px;
+        }
+
+        .kpi-label {
+            color: var(--muted);
+            font-size: 12px;
+            font-weight: 650;
+        }
+
+        .kpi-icon {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+
+            width: 34px;
+            height: 34px;
+
+            border-radius: 9px;
+
+            background: var(--primary-light);
+
+            font-size: 16px;
+        }
+
+        .kpi-value {
+            margin: 0;
+
+            font-size: 29px;
+            font-weight: 800;
+
+            letter-spacing: -1px;
+
+            line-height: 1.2;
+
+            overflow-wrap: anywhere;
+        }
+
+        .kpi-description {
+            margin-top: 8px;
+
+            color: var(--muted);
+            font-size: 11px;
+        }
+
+        .kpi-blue .kpi-icon {
+            background: var(--info-bg);
+        }
+
+        .kpi-green .kpi-icon {
+            background: var(--success-bg);
+        }
+
+        .kpi-red .kpi-icon {
+            background: var(--danger-bg);
+        }
+
+        .kpi-orange .kpi-icon {
+            background: var(--warning-bg);
+        }
+
+
+        /* ==================================================
+           6. PANELS
+        ================================================== */
+
+        .two-column {
+            grid-template-columns:
+                repeat(2, minmax(0, 1fr));
+
+            margin-bottom: 20px;
+        }
+
+        .three-column {
+            grid-template-columns:
+                repeat(3, minmax(0, 1fr));
+
+            margin-bottom: 20px;
+        }
+
+        .panel {
+            overflow: hidden;
+        }
+
+        .panel-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+
+            padding: 17px 20px;
+
+            border-bottom:
+                1px solid var(--border);
+        }
+
+        .panel-title {
+            margin: 0;
+
+            font-size: 14px;
+            font-weight: 730;
+        }
+
+        .panel-subtitle {
+            margin-top: 3px;
+
+            color: var(--muted);
+            font-size: 11px;
+        }
+
+        .panel-content {
+            padding: 20px;
+        }
+
+
+        /* ==================================================
+           7. STATUS AND SEVERITY BADGES
+        ================================================== */
+
+        .badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+
+            padding: 4px 9px;
+
+            border-radius: 20px;
+
+            font-size: 10px;
+            font-weight: 750;
+
+            white-space: nowrap;
+
+            text-transform: capitalize;
+        }
+
+        .badge-critical {
+            background: #f8dada;
+            color: #9e2222;
+        }
+
+        .badge-high {
+            background: #fde6da;
+            color: #ae481f;
+        }
+
+        .badge-medium {
+            background: #fff0ca;
+            color: #906000;
+        }
+
+        .badge-low {
+            background: #e1f2e7;
+            color: #247348;
+        }
+
+        .badge-info {
+            background: var(--info-bg);
+            color: var(--info);
+        }
+
+        .badge-success {
+            background: var(--success-bg);
+            color: var(--success);
+        }
+
+        .badge-danger {
+            background: var(--danger-bg);
+            color: var(--danger);
+        }
+
+        .badge-warning {
+            background: var(--warning-bg);
+            color: var(--warning);
+        }
+
+        .badge-purple {
+            background: var(--purple-bg);
+            color: var(--purple);
+        }
+
+        .badge-neutral {
+            background: #edf0f4;
+            color: #596579;
+        }
+
+
+        /* ==================================================
+           8. PROGRESS BARS
+        ================================================== */
+
+        .progress-item {
+            margin-bottom: 17px;
+        }
+
+        .progress-label {
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
+
+            margin-bottom: 7px;
+
+            font-size: 12px;
+        }
+
+        .progress-track {
+            height: 9px;
+
+            border-radius: 20px;
+
+            overflow: hidden;
+
+            background: #edf1f6;
+        }
+
+        .progress-fill {
+            height: 100%;
+
+            border-radius: inherit;
+
+            background: var(--primary);
+        }
+
+        .progress-green {
+            background: var(--success);
+        }
+
+        .progress-orange {
+            background: #d99127;
+        }
+
+        .progress-red {
+            background: #c64b4b;
+        }
+
+        .progress-purple {
+            background: #8764ba;
+        }
+
+
+        /* ==================================================
+           9. TABLES
+        ================================================== */
+
+        .table-card {
+            overflow: hidden;
+        }
+
+        .table-toolbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+
+            padding: 15px 18px;
+
+            border-bottom:
+                1px solid var(--border);
+        }
+
+        .toolbar-left,
+        .toolbar-right {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .search-input,
+        .filter-select {
+            min-height: 36px;
+
+            padding: 7px 11px;
+
+            border: 1px solid var(--border);
+            border-radius: 7px;
+
+            background: #fff;
+
+            color: var(--text);
+
+            font-size: 12px;
+
+            outline: none;
+        }
+
+        .search-input {
+            width: 260px;
+            max-width: 100%;
+        }
+
+        .search-input:focus,
+        .filter-select:focus {
+            border-color: var(--primary);
+
+            box-shadow:
+                0 0 0 3px rgba(36,87,167,.09);
+        }
+
+        .table-wrapper {
+            width: 100%;
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+
+            border-collapse: collapse;
+
+            font-size: 12px;
+        }
+
+        thead {
+            background: #f7f9fc;
+        }
+
+        th {
+            padding: 12px 13px;
+
+            color: #5b6678;
+
+            font-size: 10px;
+            font-weight: 750;
+
+            letter-spacing: .35px;
+            text-transform: uppercase;
+
+            text-align: left;
+
+            white-space: nowrap;
+
+            border-bottom:
+                1px solid var(--border);
+        }
+
+        th[data-sort] {
+            cursor: pointer;
+            user-select: none;
+        }
+
+        th[data-sort]:hover {
+            color: var(--primary);
+        }
+
+        td {
+            padding: 12px 13px;
+
+            vertical-align: top;
+
+            border-bottom:
+                1px solid #edf0f4;
+        }
+
+        tbody tr:hover {
+            background: #f9fbfe;
+        }
+
+        tbody tr:last-child td {
+            border-bottom: none;
+        }
+
+        .table-url {
+            display: block;
+
+            max-width: 360px;
+
+            overflow-wrap: anywhere;
+
+            font-size: 11px;
+        }
+
+        .table-secondary {
+            display: block;
+
+            margin-top: 3px;
+
+            color: var(--muted);
+
+            font-size: 10px;
+        }
+
+        .table-empty {
+            padding: 45px 20px;
+
+            text-align: center;
+
+            color: var(--muted);
+        }
+
+        .table-footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+
+            padding: 12px 18px;
+
+            border-top:
+                1px solid var(--border);
+
+            color: var(--muted);
+            font-size: 11px;
+        }
+
+
+        /* ==================================================
+           10. ISSUE CARDS
+        ================================================== */
+
+        .issue-list {
+            display: grid;
+            gap: 11px;
+        }
+
+        .issue-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+
+            padding: 14px;
+
+            border: 1px solid var(--border);
+            border-radius: 9px;
+
+            background: var(--surface);
+        }
+
+        .issue-indicator {
+            width: 8px;
+            min-width: 8px;
+            height: 8px;
+
+            margin-top: 6px;
+
+            border-radius: 50%;
+        }
+
+        .indicator-critical {
+            background: #b52c2c;
+        }
+
+        .indicator-high {
+            background: #d16a36;
+        }
+
+        .indicator-medium {
+            background: #d49a25;
+        }
+
+        .indicator-low {
+            background: #319365;
+        }
+
+        .issue-content {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .issue-title {
+            font-weight: 700;
+            font-size: 12px;
+        }
+
+        .issue-description {
+            margin-top: 4px;
+
+            color: var(--muted);
+
+            font-size: 11px;
+        }
+
+        .issue-meta {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+
+            margin-top: 9px;
+
+            font-size: 10px;
+        }
+
+
+        /* ==================================================
+           11. DIAGNOSTICS
+        ================================================== */
+
+        .diagnostic-item {
+            padding: 13px 0;
+
+            border-bottom:
+                1px solid var(--border);
+        }
+
+        .diagnostic-item:last-child {
+            border-bottom: none;
+        }
+
+        .diagnostic-heading {
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .diagnostic-message {
+            margin-top: 5px;
+
+            color: var(--muted);
+            font-size: 11px;
+
+            overflow-wrap: anywhere;
+        }
+
+
+        /* ==================================================
+           12. EMPTY STATES
+        ================================================== */
+
+        .empty-state {
+            padding: 55px 20px;
+
+            text-align: center;
+        }
+
+        .empty-icon {
+            margin-bottom: 12px;
+
+            font-size: 34px;
+        }
+
+        .empty-state h3 {
+            margin: 0 0 5px;
+
+            font-size: 14px;
+        }
+
+        .empty-state p {
+            max-width: 420px;
+
+            margin: 0 auto;
+
+            color: var(--muted);
+            font-size: 12px;
+        }
+
+
+        /* ==================================================
+           13. NOTICES AND FOOTER
+        ================================================== */
+
+        .notice {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+
+            padding: 13px 15px;
+
+            margin-bottom: 18px;
+
+            border: 1px solid #d5e5f6;
+            border-radius: 9px;
+
+            background: #edf5ff;
+
+            color: #345d8b;
+
+            font-size: 11px;
+        }
+
+        .notice-warning {
+            background: var(--warning-bg);
+            border-color: #f1dfb7;
+            color: #775400;
+        }
+
+        .footer {
+            padding: 25px 0 5px;
+
+            text-align: center;
+
+            color: var(--muted);
+            font-size: 11px;
+        }
+
+        .footer strong {
+            color: var(--text);
+        }
+
+
+        /* ==================================================
+           14. MOBILE
+        ================================================== */
+
+        .mobile-menu-button {
+            display: none;
+        }
+
+        @media (max-width: 1200px) {
+
+            .kpi-grid {
+                grid-template-columns:
+                    repeat(2, minmax(0, 1fr));
+            }
+
+        }
+
+        @media (max-width: 850px) {
+
+            .sidebar {
+                transform: translateX(-100%);
+                transition: transform .2s ease;
+            }
+
+            .sidebar.open {
+                transform: translateX(0);
+            }
+
+            .main {
+                margin-left: 0;
+            }
+
+            .mobile-menu-button {
+                display: inline-flex;
+            }
+
+            .content {
+                padding: 22px 16px 45px;
+            }
+
+            .topbar {
+                padding: 12px 16px;
+            }
+
+            .two-column,
+            .three-column {
+                grid-template-columns: 1fr;
+            }
+
+        }
+
+        @media (max-width: 520px) {
+
+            .kpi-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .page-heading h1 {
+                font-size: 21px;
+            }
+
+            .search-input {
+                width: 100%;
+            }
+
+            .toolbar-left,
+            .toolbar-right {
+                width: 100%;
+            }
+
+            .table-toolbar {
+                align-items: stretch;
+            }
+
+            .topbar-title {
+                font-size: 13px;
+            }
+
+        }
+
+        @media print {
+
+            .sidebar,
+            .topbar,
+            .heading-actions,
+            .table-toolbar,
+            .footer {
+                display: none !important;
+            }
+
+            .main {
+                margin: 0;
+            }
+
+            .content {
+                padding: 0;
+            }
+
+            .page-section {
+                display: block !important;
+                page-break-before: always;
+            }
+
+            .card {
+                box-shadow: none;
+                break-inside: avoid;
+            }
+
+            body {
+                background: white;
+            }
+
+        }
+    </style>
+</head>
+
+<body>
+
+{% macro value(record, key, fallback='') -%}
+    {%- if record is mapping -%}
+        {{- record.get(key, fallback) if record.get(key) is not none else fallback -}}
+    {%- else -%}
+        {{- fallback -}}
+    {%- endif -%}
+{%- endmacro %}
+
+
+{% macro severity_badge(severity) -%}
+    {%- set level = (severity|string|lower|trim) -%}
+    {%- if level == 'critical' -%}
+        <span class="badge badge-critical">Critical</span>
+    {%- elif level == 'high' -%}
+        <span class="badge badge-high">High</span>
+    {%- elif level == 'medium' -%}
+        <span class="badge badge-medium">Medium</span>
+    {%- elif level == 'low' -%}
+        <span class="badge badge-low">Low</span>
+    {%- elif level in ['info', 'informational'] -%}
+        <span class="badge badge-info">Info</span>
+    {%- else -%}
+        <span class="badge badge-neutral">{{ severity or 'Unknown' }}</span>
+    {%- endif -%}
+{%- endmacro %}
+
+
+{% macro status_badge(status) -%}
+    {%- set state = (status|string|lower|trim) -%}
+    {%- if state in ['success', 'completed', 'ok', '200'] -%}
+        <span class="badge badge-success">{{ status }}</span>
+    {%- elif state in ['failed', 'error', 'broken', '500'] -%}
+        <span class="badge badge-danger">{{ status }}</span>
+    {%- elif state in ['blocked', 'forbidden'] -%}
+        <span class="badge badge-warning">{{ status }}</span>
+    {%- elif state in ['partial', 'incomplete'] -%}
+        <span class="badge badge-purple">{{ status }}</span>
+    {%- elif state in ['redirected', '301', '302', '307', '308'] -%}
+        <span class="badge badge-info">{{ status }}</span>
+    {%- elif state in ['skipped', 'pending'] -%}
+        <span class="badge badge-neutral">{{ status }}</span>
+    {%- else -%}
+        <span class="badge badge-neutral">{{ status or 'Unknown' }}</span>
+    {%- endif -%}
+{%- endmacro %}
+
+
+<div class="app">
+
+    <!-- ================================================
+         SIDEBAR
+    ================================================= -->
+
+    <aside class="sidebar" id="sidebar">
+
+        <div class="brand">
+
+            <div class="brand-icon">S</div>
+
+            <div>
+                <div class="brand-name">
+                    SEO Auditor
+                </div>
+
+                <span class="brand-subtitle">
+                    Website Intelligence
+                </span>
+            </div>
+
+        </div>
+
+
+        <div class="nav-heading">
+            Dashboard
+        </div>
+
+        <nav class="nav-list" aria-label="Main navigation">
+
+            <a
+                class="nav-link active"
+                href="#overview"
+                data-section="overview"
+            >
+                <span class="nav-icon">▦</span>
+                Overview
+            </a>
+
+        </nav>
+
+
+        <div class="nav-heading">
+            Crawl Data
+        </div>
+
+        <nav class="nav-list" aria-label="Crawl data">
+
+            <a
+                class="nav-link"
+                href="#pages"
+                data-section="pages"
+            >
+                <span class="nav-icon">▤</span>
+                Pages
+
+                <span class="nav-count">
+                    {{ pages|length if pages is defined else 0 }}
+                </span>
+            </a>
+
+            <a
+                class="nav-link"
+                href="#links"
+                data-section="links"
+            >
+                <span class="nav-icon">↗</span>
+                Links
+
+                <span class="nav-count">
+                    {{ links|length if links is defined else 0 }}
+                </span>
+            </a>
+
+            <a
+                class="nav-link"
+                href="#resources"
+                data-section="resources"
+            >
+                <span class="nav-icon">▧</span>
+                Resources
+
+                <span class="nav-count">
+                    {{ resources|length if resources is defined else 0 }}
+                </span>
+            </a>
+
+        </nav>
+
+
+        <div class="nav-heading">
+            SEO Analysis
+        </div>
+
+        <nav class="nav-list" aria-label="SEO analysis">
+
+            <a
+                class="nav-link"
+                href="#issues"
+                data-section="issues"
+            >
+                <span class="nav-icon">⚑</span>
+                Issues
+
+                <span class="nav-count">
+                    {{ issues|length if issues is defined else 0 }}
+                </span>
+            </a>
+
+            <a
+                class="nav-link"
+                href="#diagnostics"
+                data-section="diagnostics"
+            >
+                <span class="nav-icon">⌁</span>
+                Diagnostics
+
+                <span class="nav-count">
+                    {{ diagnostics|length if diagnostics is defined else 0 }}
+                </span>
+            </a>
+
+        </nav>
+
+
+        <div class="sidebar-footer">
+            <strong>SEO Auditor</strong><br>
+            Local reporting environment<br>
+            Version {{ dashboard_version|default('1.0') }}
+        </div>
+
+    </aside>
+
+
+    <!-- ================================================
+         MAIN CONTENT
+    ================================================= -->
+
+    <main class="main">
+
+        <header class="topbar">
+
+            <div class="topbar-right">
+
+                <button
+                    type="button"
+                    class="btn mobile-menu-button"
+                    id="mobileMenuButton"
+                    aria-label="Toggle navigation"
+                >
+                    ☰
+                </button>
+
+                <span class="topbar-title">
+                    Website Audit Report
+                </span>
+
+            </div>
+
+
+            <div class="topbar-right">
+
+                <span class="badge badge-success">
+                    ● Local Report
+                </span>
+
+                <button
+                    type="button"
+                    class="btn btn-small"
+                    id="printButton"
+                >
+                    ⎙ Print Report
+                </button>
+
+            </div>
+
+        </header>
+
+
+        <div class="content">
+
+
+            <!-- ========================================
+                 OVERVIEW
+            ========================================= -->
+
+            <section
+                class="page-section active"
+                id="overview"
+            >
+
+                <div class="page-heading">
+
+                    <div>
+
+                        <h1>SEO Audit Overview</h1>
+
+                        <p>
+                            Website crawl performance, coverage and SEO health indicators.
+                        </p>
+
+                        <div class="site-information">
+
+                            <span>
+                                🌐
+                                {% if metadata is defined %}
+                                    {{ metadata.get('target_site', metadata.get('seed_url', 'Website not supplied')) }}
+                                {% else %}
+                                    Website not supplied
+                                {% endif %}
+                            </span>
+
+                            <span>•</span>
+
+                            <span>
+                                Generated:
+                                {{ generated_at|default('Not supplied') }}
+                            </span>
+
+                            <span>•</span>
+
+                            <span>
+                                Crawl status:
+                                {{ crawl_status|default('Available data') }}
+                            </span>
+
+                        </div>
+
+                    </div>
+
+
+                    <div class="heading-actions">
+
+                        <button
+                            type="button"
+                            class="btn"
+                            id="refreshButton"
+                        >
+                            ↻ Refresh View
+                        </button>
+
+                        <button
+                            type="button"
+                            class="btn btn-primary"
+                            id="overviewPrintButton"
+                        >
+                            Export / Print
+                        </button>
+
+                    </div>
+
+                </div>
+
+
+                {% if partial_data|default(false) %}
+
+                    <div class="notice notice-warning">
+
+                        <span>⚠</span>
+
+                        <div>
+                            <strong>Partial crawl data</strong><br>
+
+                            Some pages, resources or extraction stages were not completed.
+                            Metrics should be interpreted with the recorded diagnostics.
+                        </div>
+
+                    </div>
+
+                {% endif %}
+
+
+                {% if export_warnings is defined and export_warnings %}
+
+                    <div class="notice notice-warning">
+
+                        <span>⚠</span>
+
+                        <div>
+                            <strong>Export limitations</strong>
+
+                            <ul>
+                                {% for warning in export_warnings[:10] %}
+                                    <li>{{ warning }}</li>
+                                {% endfor %}
+                            </ul>
+
+                        </div>
+
+                    </div>
+
+                {% endif %}
+
+
+                <!-- KPI CARDS -->
+
+                <div class="grid kpi-grid">
+
+                    <article class="card kpi-card kpi-blue">
+
+                        <div class="kpi-top">
+
+                            <span class="kpi-label">
+                                Total Pages Crawled
+                            </span>
+
+                            <span class="kpi-icon">▤</span>
+
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'total_pages', pages|length if pages is defined else 0) }}
+                        </p>
+
+                        <div class="kpi-description">
+                            Recorded page entities
+                        </div>
+
+                    </article>
+
+
+                    <article class="card kpi-card kpi-green">
+
+                        <div class="kpi-top">
+
+                            <span class="kpi-label">
+                                Successful Responses
+                            </span>
+
+                            <span class="kpi-icon">✓</span>
+
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'successful_pages', 0) }}
+                        </p>
+
+                        <div class="kpi-description">
+                            Successful HTTP responses
+                        </div>
+
+                    </article>
+
+
+                    <article class="card kpi-card kpi-red">
+
+                        <div class="kpi-top">
+
+                            <span class="kpi-label">
+                                SEO Issues
+                            </span>
+
+                            <span class="kpi-icon">⚑</span>
+
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'total_issues', issues|length if issues is defined else 0) }}
+                        </p>
+
+                        <div class="kpi-description">
+                            Recorded finding occurrences
+                        </div>
+
+                    </article>
+
+
+                    <article class="card kpi-card kpi-orange">
+
+                        <div class="kpi-top">
+
+                            <span class="kpi-label">
+                                Resources
+                            </span>
+
+                            <span class="kpi-icon">▧</span>
+
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'total_resources', resources|length if resources is defined else 0) }}
+                        </p>
+
+                        <div class="kpi-description">
+                            Recorded resource entities
+                        </div>
+
+                    </article>
+
+                </div>
+
+
+                <!-- SECOND KPI ROW -->
+
+                <div class="grid kpi-grid">
+
+                    <article class="card kpi-card">
+
+                        <div class="kpi-top">
+
+                            <span class="kpi-label">
+                                Internal Links
+                            </span>
+
+                            <span class="kpi-icon">↗</span>
+
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'internal_links', 0) }}
+                        </p>
+
+                        <div class="kpi-description">
+                            Internal link occurrences
+                        </div>
+
+                    </article>
+
+
+                    <article class="card kpi-card">
+
+                        <div class="kpi-top">
+
+                            <span class="kpi-label">
+                                External Links
+                            </span>
+
+                            <span class="kpi-icon">⇗</span>
+
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'external_links', 0) }}
+                        </p>
+
+                        <div class="kpi-description">
+                            External link occurrences
+                        </div>
+
+                    </article>
+
+
+                    <article class="card kpi-card">
+
+                        <div class="kpi-top">
+
+                            <span class="kpi-label">
+                                Failed Operations
+                            </span>
+
+                            <span class="kpi-icon">!</span>
+
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'failed_operations', 0) }}
+                        </p>
+
+                        <div class="kpi-description">
+                            Recorded failed operations
+                        </div>
+
+                    </article>
+
+
+                    <article class="card kpi-card">
+
+                        <div class="kpi-top">
+
+                            <span class="kpi-label">
+                                Crawl Coverage
+                            </span>
+
+                            <span class="kpi-icon">◎</span>
+
+                        </div>
+
+                        <p class="kpi-value">
+                            {% if summary is defined and summary.get('crawl_coverage_percent') is not none %}
+                                {{ summary.get('crawl_coverage_percent') }}%
+                            {% else %}
+                                N/A
+                            {% endif %}
+                        </p>
+
+                        <div class="kpi-description">
+                            Based on supplied crawl coverage data
+                        </div>
+
+                    </article>
+
+                </div>
+
+
+                <!-- CHARTS AND BREAKDOWNS -->
+
+                <div class="grid two-column">
+
+                    <article class="card panel">
+
+                        <div class="panel-header">
+
+                            <div>
+                                <h2 class="panel-title">
+                                    HTTP Status Breakdown
+                                </h2>
+
+                                <div class="panel-subtitle">
+                                    Distribution of observed HTTP responses
+                                </div>
+                            </div>
+
+                        </div>
+
+
+                        <div class="panel-content">
+
+                            {% set status_data = chart_data.get('status_codes', []) if chart_data is defined else [] %}
+
+                            {% if status_data %}
+
+                                {% for item in status_data %}
+
+                                    <div class="progress-item">
+
+                                        <div class="progress-label">
+
+                                            <span>
+                                                {{ value(item, 'label', 'Unknown') }}
+                                            </span>
+
+                                            <strong>
+                                                {{ value(item, 'value', 0) }}
+                                            </strong>
+
+                                        </div>
+
+{% set pct = item.get('percent', 0) if item is mapping else 0 %}
+{% set safe_pct = [100, [0, pct|float]|max]|min %}
+
+<div class="progress-track">
+
+    <div
+        class="progress-fill
+        {% if '2' in (item.get('label', '')|string) %}
+            progress-green
+        {% elif '4' in (item.get('label', '')|string) %}
+            progress-orange
+        {% elif '5' in (item.get('label', '')|string) %}
+            progress-red
+        {% endif %}"
+        {% set safe_pct = [100, [0, pct|float]|max]|min %}
+    ></div>
+
+</div>
+
+                                    </div>
+
+                                {% endfor %}
+
+                            {% else %}
+
+                                <div class="empty-state">
+
+                                    <div class="empty-icon">▥</div>
+
+                                    <h3>No status chart data</h3>
+
+                                    <p>
+                                        HTTP status breakdown will appear when F052 supplies chart data.
+                                    </p>
+
+                                </div>
+
+                            {% endif %}
+
+                        </div>
+
+                    </article>
+
+
+                    <article class="card panel">
+
+                        <div class="panel-header">
+
+                            <div>
+                                <h2 class="panel-title">
+                                    Severity Distribution
+                                </h2>
+
+                                <div class="panel-subtitle">
+                                    Recorded SEO findings by severity
+                                </div>
+                            </div>
+
+                        </div>
+
+
+                        <div class="panel-content">
+
+                            {% set severity_data = chart_data.get('severity', []) if chart_data is defined else [] %}
+
+                            {% if severity_data %}
+
+                                {% for item in severity_data %}
+
+                                    <div class="progress-item">
+
+                                        <div class="progress-label">
+
+                                            <span>
+                                                {{ value(item, 'label', 'Unknown') }}
+                                            </span>
+
+                                            <strong>
+                                                {{ value(item, 'value', 0) }}
+                                            </strong>
+
+                                        </div>
+
+{% set pct = item.get('percent', 0) if item is mapping else 0 %}
+{% set safe_pct = [100, [0, pct|float]|max]|min %}
+
+<div class="progress-track">
+
+    <div
+        class="progress-fill
+        {% if item.get('label', '')|lower == 'critical' %}
+            progress-red
+        {% elif item.get('label', '')|lower == 'high' %}
+            progress-orange
+        {% elif item.get('label', '')|lower == 'medium' %}
+            progress-purple
+        {% else %}
+            progress-green
+        {% endif %}"
+        {% set safe_pct = [100, [0, pct|float]|max]|min %}
+    ></div>
+
+</div>
+
+                                    </div>
+
+                                {% endfor %}
+
+                            {% else %}
+
+                                <div class="empty-state">
+
+                                    <div class="empty-icon">⚑</div>
+
+                                    <h3>No severity data</h3>
+
+                                    <p>
+                                        Severity distribution will appear when the analysis summary is available.
+                                    </p>
+
+                                </div>
+
+                            {% endif %}
+
+                        </div>
+
+                    </article>
+
+                </div>
+
+
+                <!-- LATEST ISSUES -->
+
+                <article class="card panel">
+
+                    <div class="panel-header">
+
+                        <div>
+                            <h2 class="panel-title">
+                                Important SEO Findings
+                            </h2>
+
+                            <div class="panel-subtitle">
+                                Highest-priority recorded findings
+                            </div>
+                        </div>
+
+                        <button
+                            type="button"
+                            class="btn btn-small"
+                            data-go-section="issues"
+                        >
+                            View All Issues →
+                        </button>
+
+                    </div>
+
+
+                    <div class="panel-content">
+
+                        {% set overview_issues = issues|default([]) %}
+
+                        {% if overview_issues %}
+
+                            <div class="issue-list">
+
+                                {% for issue in overview_issues[:8] %}
+
+                                    <div class="issue-item">
+
+                                        <span class="issue-indicator
+                                            {% set sev = issue.get('severity', '')|lower %}
+                                            {% if sev == 'critical' %}
+                                                indicator-critical
+                                            {% elif sev == 'high' %}
+                                                indicator-high
+                                            {% elif sev == 'medium' %}
+                                                indicator-medium
+                                            {% else %}
+                                                indicator-low
+                                            {% endif %}
+                                        "></span>
+
+                                        <div class="issue-content">
+
+                                            <div class="issue-title">
+                                                {{ value(issue, 'title', value(issue, 'issue', value(issue, 'name', 'SEO finding'))) }}
+                                            </div>
+
+                                            <div class="issue-description">
+                                                {{ value(issue, 'description', value(issue, 'message', 'No additional description supplied.')) }}
+                                            </div>
+
+                                            <div class="issue-meta">
+
+                                                {{ severity_badge(issue.get('severity', 'Unknown')) }}
+
+                                                {% if issue.get('url') %}
+                                                    <a
+                                                        href="{{ issue.get('url') }}"
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        class="truncate"
+                                                    >
+                                                        {{ issue.get('url') }}
+                                                    </a>
+                                                {% endif %}
+
+                                            </div>
+
+                                        </div>
+
+                                    </div>
+
+                                {% endfor %}
+
+                            </div>
+
+                        {% else %}
+
+                            <div class="empty-state">
+
+                                <div class="empty-icon">✓</div>
+
+                                <h3>No findings supplied</h3>
+
+                                <p>
+                                    No issue records are available for this report.
+                                    This does not necessarily mean the website has no SEO issues.
+                                </p>
+
+                            </div>
+
+                        {% endif %}
+
+                    </div>
+
+                </article>
+
+            </section>
+
+
+            <!-- ========================================
+                 PAGES
+            ========================================= -->
+
+            <section
+                class="page-section"
+                id="pages"
+            >
+
+                <div class="page-heading">
+
+                    <div>
+
+                        <h1>Pages Inventory</h1>
+
+                        <p>
+                            Search and inspect discovered and crawled URLs.
+                        </p>
+
+                    </div>
+
+                </div>
+
+
+                <article class="card table-card">
+
+                    <div class="table-toolbar">
+
+                        <div class="toolbar-left">
+
+                            <input
+                                type="search"
+                                class="search-input"
+                                placeholder="Search URLs, titles or metadata..."
+                                data-table-search="pagesTable"
+                                aria-label="Search pages"
+                            >
+
+                        </div>
+
+
+                        <div class="toolbar-right">
+
+                            <select
+                                class="filter-select"
+                                id="pageStatusFilter"
+                                aria-label="Filter by HTTP status"
+                            >
+
+                                <option value="">All statuses</option>
+                                <option value="200">200 OK</option>
+                                <option value="3">3xx Redirects</option>
+                                <option value="4">4xx Client Errors</option>
+                                <option value="5">5xx Server Errors</option>
+
+                            </select>
+
+
+                            <select
+                                class="filter-select"
+                                id="pageIndexabilityFilter"
+                                aria-label="Filter by indexability"
+                            >
+
+                                <option value="">All indexability</option>
+                                <option value="indexable">Indexable</option>
+                                <option value="non-indexable">Non-indexable</option>
+
+                            </select>
+
+                        </div>
+
+                    </div>
+
+
+                    <div class="table-wrapper">
+
+                        <table id="pagesTable">
+
+                            <thead>
+
+                                <tr>
+                                    <th data-sort="0">URL</th>
+                                    <th data-sort="1">Status</th>
+                                    <th data-sort="2">Title</th>
+                                    <th data-sort="3">Title Length</th>
+                                    <th data-sort="4">Indexability</th>
+                                    <th data-sort="5">H1 Count</th>
+                                    <th data-sort="6">Word Count</th>
+                                    <th data-sort="7">Depth</th>
+                                </tr>
+
+                            </thead>
+
+
+                            <tbody>
+
+                                {% for page in pages|default([]) %}
+
+                                    {% set page_url = page.get('url', page.get('final_url', '')) %}
+
+                                    {% set page_status = page.get('status', page.get('status_code', '')) %}
+
+                                    {% set indexability = page.get('indexability', page.get('indexable', 'Unknown')) %}
+
+                                    <tr
+                                        data-status="{{ page_status }}"
+                                        data-indexability="{{ indexability }}"
+                                    >
+
+                                        <td>
+
+                                            {% if page_url %}
+
+                                                <a
+                                                    class="table-url"
+                                                    href="{{ page_url }}"
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    title="{{ page_url }}"
+                                                >
+                                                    {{ page_url }}
+                                                </a>
+
+                                            {% else %}
+
+                                                <span class="muted">
+                                                    URL unavailable
+                                                </span>
+
+                                            {% endif %}
+
+                                        </td>
+
+
+                                        <td>
+                                            {{ status_badge(page_status) }}
+                                        </td>
+
+
+                                        <td>
+                                            <span class="truncate">
+                                                {{ value(page, 'title', 'Missing') }}
+                                            </span>
+                                        </td>
+
+
+                                        <td>
+                                            {{ value(page, 'title_len', '') }}
+                                        </td>
+
+
+                                        <td>
+                                            {% if indexability|string|lower in ['true', 'indexable', 'yes'] %}
+                                                <span class="badge badge-success">
+                                                    Indexable
+                                                </span>
+                                            {% elif indexability|string|lower in ['false', 'non-indexable', 'no'] %}
+                                                <span class="badge badge-danger">
+                                                    Non-indexable
+                                                </span>
+                                            {% else %}
+                                                <span class="badge badge-neutral">
+                                                    {{ indexability }}
+                                                </span>
+                                            {% endif %}
+                                        </td>
+
+
+                                        <td>
+                                            {{ value(page, 'h1_count', '') }}
+                                        </td>
+
+
+                                        <td>
+                                            {{ value(page, 'word_count', '') }}
+                                        </td>
+
+
+                                        <td>
+                                            {{ value(page, 'depth', '') }}
+                                        </td>
+
+                                    </tr>
+
+                                {% else %}
+
+                                    <tr>
+                                        <td colspan="8">
+                                            <div class="table-empty">
+                                                No page records are available.
+                                            </div>
+                                        </td>
+                                    </tr>
+
+                                {% endfor %}
+
+                            </tbody>
+
+                        </table>
+
+                    </div>
+
+
+                    <div class="table-footer">
+
+                        <span class="table-count">
+                            {{ pages|length if pages is defined else 0 }}
+                            page records
+                        </span>
+
+                        <span>
+                            Use search and column headers to explore data.
+                        </span>
+
+                    </div>
+
+                </article>
+
+            </section>
+
+
+            <!-- ========================================
+                 LINKS
+            ========================================= -->
+
+            <section
+                class="page-section"
+                id="links"
+            >
+
+                <div class="page-heading">
+
+                    <div>
+
+                        <h1>Link Inventory</h1>
+
+                        <p>
+                            Internal and external link occurrences and destination information.
+                        </p>
+
+                    </div>
+
+                </div>
+
+
+                <div class="grid kpi-grid">
+
+                    <article class="card kpi-card">
+
+                        <div class="kpi-label">
+                            Total Link Records
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ links|length if links is defined else 0 }}
+                        </p>
+
+                    </article>
+
+
+                    <article class="card kpi-card">
+
+                        <div class="kpi-label">
+                            Internal Links
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'internal_links', 0) }}
+                        </p>
+
+                    </article>
+
+
+                    <article class="card kpi-card">
+
+                        <div class="kpi-label">
+                            External Links
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'external_links', 0) }}
+                        </p>
+
+                    </article>
+
+
+                    <article class="card kpi-card">
+
+                        <div class="kpi-label">
+                            Broken Links
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'broken_links', 0) }}
+                        </p>
+
+                    </article>
+
+                </div>
+
+
+                <article class="card table-card">
+
+                    <div class="table-toolbar">
+
+                        <div class="toolbar-left">
+
+                            <input
+                                type="search"
+                                class="search-input"
+                                placeholder="Search source, destination or anchor..."
+                                data-table-search="linksTable"
+                                aria-label="Search links"
+                            >
+
+                        </div>
+
+                    </div>
+
+
+                    <div class="table-wrapper">
+
+                        <table id="linksTable">
+
+                            <thead>
+
+                                <tr>
+                                    <th data-sort="0">Source URL</th>
+                                    <th data-sort="1">Destination URL</th>
+                                    <th data-sort="2">Anchor Text</th>
+                                    <th data-sort="3">Link Type</th>
+                                    <th data-sort="4">Status</th>
+                                    <th data-sort="5">Rel</th>
+                                </tr>
+
+                            </thead>
+
+
+                            <tbody>
+
+                                {% for link in links|default([]) %}
+
+                                    {% set source_url = link.get('from', link.get('source_url', link.get('source', ''))) %}
+
+                                    {% set destination_url = link.get('to', link.get('destination_url', link.get('target_url', ''))) %}
+
+                                    <tr>
+
+                                        <td>
+
+                                            {% if source_url %}
+
+                                                <a
+                                                    class="table-url"
+                                                    href="{{ source_url }}"
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                >
+                                                    {{ source_url }}
+                                                </a>
+
+                                            {% else %}
+                                                -
+                                            {% endif %}
+
+                                        </td>
+
+
+                                        <td>
+
+                                            {% if destination_url %}
+
+                                                <a
+                                                    class="table-url"
+                                                    href="{{ destination_url }}"
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                >
+                                                    {{ destination_url }}
+                                                </a>
+
+                                            {% else %}
+                                                -
+                                            {% endif %}
+
+                                        </td>
+
+
+                                        <td>
+                                            {{ value(link, 'anchor_text', value(link, 'anchor', '')) }}
+                                        </td>
+
+
+                                        <td>
+                                            {{ value(link, 'link_type', value(link, 'type', 'Unknown')) }}
+                                        </td>
+
+
+                                        <td>
+                                            {{ status_badge(link.get('status', link.get('status_code', 'Unknown'))) }}
+                                        </td>
+
+
+                                        <td>
+                                            {{ value(link, 'rel', '') }}
+                                        </td>
+
+                                    </tr>
+
+                                {% else %}
+
+                                    <tr>
+                                        <td colspan="6">
+                                            <div class="table-empty">
+                                                No link records are available.
+                                            </div>
+                                        </td>
+                                    </tr>
+
+                                {% endfor %}
+
+                            </tbody>
+
+                        </table>
+
+                    </div>
+
+
+                    <div class="table-footer">
+                        {{ links|length if links is defined else 0 }}
+                        link records
+                    </div>
+
+                </article>
+
+            </section>
+
+
+            <!-- ========================================
+                 RESOURCES
+            ========================================= -->
+
+            <section
+                class="page-section"
+                id="resources"
+            >
+
+                <div class="page-heading">
+
+                    <div>
+
+                        <h1>Resource Inventory</h1>
+
+                        <p>
+                            Images, scripts, stylesheets, documents and other discovered resources.
+                        </p>
+
+                    </div>
+
+                </div>
+
+
+                <div class="grid kpi-grid">
+
+                    <article class="card kpi-card">
+
+                        <div class="kpi-label">
+                            Total Resources
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ resources|length if resources is defined else 0 }}
+                        </p>
+
+                    </article>
+
+
+                    <article class="card kpi-card">
+
+                        <div class="kpi-label">
+                            Failed Resources
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'failed_resources', 0) }}
+                        </p>
+
+                    </article>
+
+
+                    <article class="card kpi-card">
+
+                        <div class="kpi-label">
+                            Images
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'total_images', 0) }}
+                        </p>
+
+                    </article>
+
+
+                    <article class="card kpi-card">
+
+                        <div class="kpi-label">
+                            Third-party Resources
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'third_party_resources', 0) }}
+                        </p>
+
+                    </article>
+
+                </div>
+
+
+                <article class="card table-card">
+
+                    <div class="table-toolbar">
+
+                        <div class="toolbar-left">
+
+                            <input
+                                type="search"
+                                class="search-input"
+                                placeholder="Search resources..."
+                                data-table-search="resourcesTable"
+                                aria-label="Search resources"
+                            >
+
+                        </div>
+
+                    </div>
+
+
+                    <div class="table-wrapper">
+
+                        <table id="resourcesTable">
+
+                            <thead>
+
+                                <tr>
+                                    <th data-sort="0">Resource URL</th>
+                                    <th data-sort="1">Type</th>
+                                    <th data-sort="2">Status</th>
+                                    <th data-sort="3">Content Type</th>
+                                    <th data-sort="4">Size</th>
+                                    <th data-sort="5">Host</th>
+                                </tr>
+
+                            </thead>
+
+
+                            <tbody>
+
+                                {% for resource in resources|default([]) %}
+
+                                    {% set resource_url = resource.get('url', resource.get('resource_url', '')) %}
+
+                                    <tr>
+
+                                        <td>
+
+                                            {% if resource_url %}
+
+                                                <a
+                                                    href="{{ resource_url }}"
+                                                    class="table-url"
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                >
+                                                    {{ resource_url }}
+                                                </a>
+
+                                            {% else %}
+                                                -
+                                            {% endif %}
+
+                                        </td>
+
+
+                                        <td>
+                                            {{ value(resource, 'resource_type', value(resource, 'type', 'Unknown')) }}
+                                        </td>
+
+
+                                        <td>
+                                            {{ status_badge(resource.get('status', resource.get('status_code', 'Unknown'))) }}
+                                        </td>
+
+
+                                        <td>
+                                            {{ value(resource, 'content_type', '') }}
+                                        </td>
+
+
+                                        <td>
+                                            {{ value(resource, 'size_bytes', value(resource, 'content_length', '')) }}
+                                        </td>
+
+
+                                        <td>
+                                            {{ value(resource, 'host', '') }}
+                                        </td>
+
+                                    </tr>
+
+                                {% else %}
+
+                                    <tr>
+                                        <td colspan="6">
+                                            <div class="table-empty">
+                                                No resource records are available.
+                                            </div>
+                                        </td>
+                                    </tr>
+
+                                {% endfor %}
+
+                            </tbody>
+
+                        </table>
+
+                    </div>
+
+
+                    <div class="table-footer">
+                        {{ resources|length if resources is defined else 0 }}
+                        resource records
+                    </div>
+
+                </article>
+
+            </section>
+
+
+            <!-- ========================================
+                 ISSUES
+            ========================================= -->
+
+            <section
+                class="page-section"
+                id="issues"
+            >
+
+                <div class="page-heading">
+
+                    <div>
+
+                        <h1>SEO Issues</h1>
+
+                        <p>
+                            Findings, evidence, affected URLs and recommendations.
+                        </p>
+
+                    </div>
+
+                </div>
+
+
+                <div class="grid kpi-grid">
+
+                    <article class="card kpi-card kpi-red">
+
+                        <div class="kpi-label">
+                            Critical
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'critical_issues', 0) }}
+                        </p>
+
+                    </article>
+
+
+                    <article class="card kpi-card kpi-orange">
+
+                        <div class="kpi-label">
+                            High
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'high_issues', 0) }}
+                        </p>
+
+                    </article>
+
+
+                    <article class="card kpi-card">
+
+                        <div class="kpi-label">
+                            Medium
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'medium_issues', 0) }}
+                        </p>
+
+                    </article>
+
+
+                    <article class="card kpi-card kpi-green">
+
+                        <div class="kpi-label">
+                            Low
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'low_issues', 0) }}
+                        </p>
+
+                    </article>
+
+                </div>
+
+
+                <article class="card table-card">
+
+                    <div class="table-toolbar">
+
+                        <div class="toolbar-left">
+
+                            <input
+                                type="search"
+                                class="search-input"
+                                placeholder="Search issue, evidence or URL..."
+                                data-table-search="issuesTable"
+                                aria-label="Search SEO issues"
+                            >
+
+                        </div>
+
+
+                        <div class="toolbar-right">
+
+                            <select
+                                class="filter-select"
+                                id="issueSeverityFilter"
+                                aria-label="Filter issue severity"
+                            >
+
+                                <option value="">All severities</option>
+                                <option value="critical">Critical</option>
+                                <option value="high">High</option>
+                                <option value="medium">Medium</option>
+                                <option value="low">Low</option>
+                                <option value="info">Info</option>
+
+                            </select>
+
+
+                            <select
+                                class="filter-select"
+                                id="issueCategoryFilter"
+                                aria-label="Filter issue category"
+                            >
+
+                                <option value="">All categories</option>
+
+                                {% for category in issue_categories|default([]) %}
+
+                                    <option value="{{ category|lower }}">
+                                        {{ category }}
+                                    </option>
+
+                                {% endfor %}
+
+                            </select>
+
+                        </div>
+
+                    </div>
+
+
+                    <div class="table-wrapper">
+
+                        <table id="issuesTable">
+
+                            <thead>
+
+                                <tr>
+                                    <th data-sort="0">Issue</th>
+                                    <th data-sort="1">Severity</th>
+                                    <th data-sort="2">Category</th>
+                                    <th data-sort="3">Affected URL</th>
+                                    <th data-sort="4">Evidence</th>
+                                    <th data-sort="5">Recommendation</th>
+                                </tr>
+
+                            </thead>
+
+
+                            <tbody>
+
+                                {% for issue in issues|default([]) %}
+
+                                    {% set issue_title = issue.get('title', issue.get('issue', issue.get('name', 'SEO Finding'))) %}
+
+                                    {% set issue_severity = issue.get('severity', 'Unknown') %}
+
+                                    {% set issue_category = issue.get('category', 'Uncategorized') %}
+
+                                    <tr
+                                        data-severity="{{ issue_severity|lower }}"
+                                        data-category="{{ issue_category|lower }}"
+                                    >
+
+                                        <td>
+                                            <strong>
+                                                {{ issue_title }}
+                                            </strong>
+
+                                            <span class="table-secondary">
+                                                {{ value(issue, 'issue_code', value(issue, 'code', '')) }}
+                                            </span>
+                                        </td>
+
+
+                                        <td>
+                                            {{ severity_badge(issue_severity) }}
+                                        </td>
+
+
+                                        <td>
+                                            {{ issue_category }}
+                                        </td>
+
+
+                                        <td>
+
+                                            {% if issue.get('url') %}
+
+                                                <a
+                                                    href="{{ issue.get('url') }}"
+                                                    class="table-url"
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                >
+                                                    {{ issue.get('url') }}
+                                                </a>
+
+                                            {% else %}
+                                                -
+                                            {% endif %}
+
+                                        </td>
+
+
+                                        <td>
+                                            <span class="truncate">
+                                                {{ value(issue, 'evidence', value(issue, 'message', '')) }}
+                                            </span>
+                                        </td>
+
+
+                                        <td>
+                                            {{ value(issue, 'recommendation', value(issue, 'suggestion', 'Manual review may be required.')) }}
+                                        </td>
+
+                                    </tr>
+
+                                {% else %}
+
+                                    <tr>
+                                        <td colspan="6">
+                                            <div class="table-empty">
+                                                No SEO issue records are available.
+                                            </div>
+                                        </td>
+                                    </tr>
+
+                                {% endfor %}
+
+                            </tbody>
+
+                        </table>
+
+                    </div>
+
+
+                    <div class="table-footer">
+
+                        {{ issues|length if issues is defined else 0 }}
+                        issue records
+
+                        <span>
+                            Automated findings should be reviewed in context.
+                        </span>
+
+                    </div>
+
+                </article>
+
+            </section>
+
+
+            <!-- ========================================
+                 DIAGNOSTICS
+            ========================================= -->
+
+            <section
+                class="page-section"
+                id="diagnostics"
+            >
+
+                <div class="page-heading">
+
+                    <div>
+
+                        <h1>Crawl Diagnostics</h1>
+
+                        <p>
+                            Failed, blocked, skipped and partially completed operations.
+                        </p>
+
+                    </div>
+
+                </div>
+
+
+                <div class="grid kpi-grid">
+
+                    <article class="card kpi-card kpi-red">
+
+                        <div class="kpi-label">
+                            Failed
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'failed_operations', 0) }}
+                        </p>
+
+                    </article>
+
+
+                    <article class="card kpi-card kpi-orange">
+
+                        <div class="kpi-label">
+                            Blocked
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'blocked_operations', 0) }}
+                        </p>
+
+                    </article>
+
+
+                    <article class="card kpi-card">
+
+                        <div class="kpi-label">
+                            Skipped
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'skipped_operations', 0) }}
+                        </p>
+
+                    </article>
+
+
+                    <article class="card kpi-card">
+
+                        <div class="kpi-label">
+                            Partial
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'partial_operations', 0) }}
+                        </p>
+
+                    </article>
+
+                </div>
+
+
+                <article class="card panel">
+
+                    <div class="panel-header">
+
+                        <div>
+                            <h2 class="panel-title">
+                                Diagnostic Events
+                            </h2>
+
+                            <div class="panel-subtitle">
+                                Operational errors and data-quality events
+                            </div>
+                        </div>
+
+                    </div>
+
+
+                    <div class="panel-content">
+
+                        {% if diagnostics %}
+
+                            {% for diagnostic in diagnostics %}
+
+                                <div class="diagnostic-item">
+
+                                    <div class="diagnostic-heading">
+
+                                        <strong>
+                                            {{ value(diagnostic, 'category', value(diagnostic, 'stage', value(diagnostic, 'type', 'Diagnostic Event'))) }}
+                                        </strong>
+
+                                        {{ status_badge(diagnostic.get('status', diagnostic.get('severity', 'Unknown'))) }}
+
+                                    </div>
+
+
+                                    <div class="diagnostic-message">
+
+                                        {{ value(diagnostic, 'message', value(diagnostic, 'error', 'No message supplied.')) }}
+
+                                    </div>
+
+
+                                    {% if diagnostic.get('url') %}
+
+                                        <div class="diagnostic-message">
+
+                                            URL:
+
+                                            <a
+                                                href="{{ diagnostic.get('url') }}"
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                            >
+                                                {{ diagnostic.get('url') }}
+                                            </a>
+
+                                        </div>
+
+                                    {% endif %}
+
+
+                                    {% if diagnostic.get('timestamp') %}
+
+                                        <div class="diagnostic-message">
+                                            Timestamp:
+                                            {{ diagnostic.get('timestamp') }}
+                                        </div>
+
+                                    {% endif %}
+
+                                </div>
+
+                            {% endfor %}
+
+                        {% else %}
+
+                            <div class="empty-state">
+
+                                <div class="empty-icon">✓</div>
+
+                                <h3>No diagnostic events supplied</h3>
+
+                                <p>
+                                    No diagnostic records were passed to the dashboard.
+                                    An empty list is not proof that every crawl operation succeeded.
+                                </p>
+
+                            </div>
+
+                        {% endif %}
+
+                    </div>
+
+                </article>
+
+
+                <!-- CRAWL CONFIGURATION -->
+
+                <article class="card panel" style="margin-top:20px;">
+
+                    <div class="panel-header">
+
+                        <div>
+                            <h2 class="panel-title">
+                                Crawl Configuration and Limitations
+                            </h2>
+
+                            <div class="panel-subtitle">
+                                Settings and constraints recorded for this crawl
+                            </div>
+                        </div>
+
+                    </div>
+
+
+                    <div class="panel-content">
+
+                        {% if crawl_configuration is defined and crawl_configuration %}
+
+                            <div class="table-wrapper">
+
+                                <table>
+
+                                    <thead>
+                                        <tr>
+                                            <th>Setting</th>
+                                            <th>Value</th>
+                                        </tr>
+                                    </thead>
+
+                                    <tbody>
+
+                                        {% for key, item in crawl_configuration.items() %}
+
+                                            <tr>
+                                                <td>
+                                                    {{ key|replace('_', ' ')|title }}
+                                                </td>
+
+                                                <td>
+                                                    {{ item }}
+                                                </td>
+                                            </tr>
+
+                                        {% endfor %}
+
+                                    </tbody>
+
+                                </table>
+
+                            </div>
+
+                        {% else %}
+
+                            <p class="muted">
+                                No crawl configuration details were supplied.
+                            </p>
+
+                        {% endif %}
+
+
+                        {% if limitations is defined and limitations %}
+
+                            <h3 style="font-size:13px; margin-top:24px;">
+                                Known Limitations
+                            </h3>
+
+                            <ul>
+
+                                {% for limitation in limitations %}
+
+                                    <li>
+                                        {{ limitation }}
+                                    </li>
+
+                                {% endfor %}
+
+                            </ul>
+
+                        {% endif %}
+
+                    </div>
+
+                </article>
+
+            </section>
+
+
+            <!-- ========================================
+                 FOOTER
+            ========================================= -->
+
+            <footer class="footer">
+
+                <strong>SEO Auditor</strong>
+
+                <span> · </span>
+
+                Local Website Audit Dashboard
+
+                <br>
+
+                Generated:
+                {{ generated_at|default('Not supplied') }}
+
+                <br>
+
+                This report contains collected and derived information.
+                Verify important findings before making technical changes.
+
+            </footer>
+
+
+        </div>
+
+    </main>
+
+</div>
+
+
+<!-- ====================================================
+     JAVASCRIPT
+     Only operates on this report's own DOM.
+     Does not execute crawled website scripts.
+===================================================== -->
+
+<script>
+"use strict";
+
+
+/* ======================================================
+   1. NAVIGATION
+====================================================== */
+
+(function () {
+
+    const sections = document.querySelectorAll(
+        ".page-section"
+    );
+
+    const navLinks = document.querySelectorAll(
+        ".nav-link[data-section]"
+    );
+
+    const sidebar = document.getElementById(
+        "sidebar"
+    );
+
+    const menuButton = document.getElementById(
+        "mobileMenuButton"
+    );
+
+
+    function showSection(sectionId) {
+
+        const target = document.getElementById(
+            sectionId
+        );
+
+        if (!target || !target.classList.contains("page-section")) {
+            return;
+        }
+
+        sections.forEach(function (section) {
+
+            section.classList.toggle(
+                "active",
+                section.id === sectionId
+            );
+
+        });
+
+
+        navLinks.forEach(function (link) {
+
+            link.classList.toggle(
+                "active",
+                link.dataset.section === sectionId
+            );
+
+        });
+
+        if (sidebar) {
+            sidebar.classList.remove("open");
+        }
+
+        window.scrollTo({
+            top: 0,
+            behavior: "smooth"
+        });
+
+    }
+
+
+    navLinks.forEach(function (link) {
+
+        link.addEventListener(
+            "click",
+            function (event) {
+
+                event.preventDefault();
+
+                const sectionId = (
+                    link.dataset.section
+                );
+
+                showSection(
+                    sectionId
+                );
+
+                if (history.replaceState) {
+
+                    history.replaceState(
+                        null,
+                        "",
+                        "#" + sectionId
+                    );
+
+                }
+
+            }
+        );
+
+    });
+
+
+    document.querySelectorAll(
+        "[data-go-section]"
+    ).forEach(function (button) {
+
+        button.addEventListener(
+            "click",
+            function () {
+
+                showSection(
+                    button.dataset.goSection
+                );
+
+            }
+        );
+
+    });
+
+
+    if (menuButton && sidebar) {
+
+        menuButton.addEventListener(
+            "click",
+            function () {
+
+                sidebar.classList.toggle(
+                    "open"
+                );
+
+            }
+        );
+
+    }
+
+
+    const initialSection = (
+        window.location.hash || "#overview"
+    ).replace("#", "");
+
+    showSection(
+        initialSection
+    );
+
+})();
+
+
+/* ======================================================
+   2. TABLE SEARCH
+====================================================== */
+
+(function () {
+
+    document.querySelectorAll(
+        "[data-table-search]"
+    ).forEach(function (input) {
+
+        input.addEventListener(
+            "input",
+            function () {
+
+                const tableId = (
+                    input.dataset.tableSearch
+                );
+
+                const table = document.getElementById(
+                    tableId
+                );
+
+                if (!table) {
+                    return;
+                }
+
+                const query = (
+                    input.value || ""
+                ).trim().toLowerCase();
+
+                const rows = table.querySelectorAll(
+                    "tbody tr"
+                );
+
+                rows.forEach(function (row) {
+
+                    const matches = (
+                        row.textContent.toLowerCase().includes(
+                            query
+                        )
+                    );
+
+                    row.classList.toggle(
+                        "hidden",
+                        !matches
+                    );
+
+                });
+
+            }
+        );
+
+    });
+
+})();
+
+
+/* ======================================================
+   3. TABLE SORTING
+====================================================== */
+
+(function () {
+
+    document.querySelectorAll(
+        "table"
+    ).forEach(function (table) {
+
+        const headers = table.querySelectorAll(
+            "thead th[data-sort]"
+        );
+
+        headers.forEach(function (header) {
+
+            let ascending = true;
+
+            header.addEventListener(
+                "click",
+                function () {
+
+                    const index = Number(
+                        header.dataset.sort
+                    );
+
+                    if (!Number.isInteger(index)) {
+                        return;
+                    }
+
+                    const tbody = table.querySelector(
+                        "tbody"
+                    );
+
+                    if (!tbody) {
+                        return;
+                    }
+
+                    const rows = Array.from(
+                        tbody.querySelectorAll("tr")
+                    );
+
+                    rows.sort(function (a, b) {
+
+                        const aCell = (
+                            a.children[index]
+                        );
+
+                        const bCell = (
+                            b.children[index]
+                        );
+
+                        const aValue = (
+                            aCell ? aCell.textContent.trim() : ""
+                        );
+
+                        const bValue = (
+                            bCell ? bCell.textContent.trim() : ""
+                        );
+
+                        const aNumber = Number(
+                            aValue.replace(/,/g, "")
+                        );
+
+                        const bNumber = Number(
+                            bValue.replace(/,/g, "")
+                        );
+
+                        let result;
+
+                        if (
+                            aValue !== "" &&
+                            bValue !== "" &&
+                            Number.isFinite(aNumber) &&
+                            Number.isFinite(bNumber)
+                        ) {
+
+                            result = (
+                                aNumber - bNumber
+                            );
+
+                        } else {
+
+                            result = aValue.localeCompare(
+                                bValue,
+                                undefined,
+                                {
+                                    numeric: true,
+                                    sensitivity: "base"
+                                }
+                            );
+
+                        }
+
+                        return ascending
+                            ? result
+                            : -result;
+
+                    });
+
+
+                    rows.forEach(function (row) {
+
+                        tbody.appendChild(
+                            row
+                        );
+
+                    });
+
+                    ascending = !ascending;
+
+                }
+            );
+
+        });
+
+    });
+
+})();
+
+
+/* ======================================================
+   4. PAGE FILTERS
+====================================================== */
+
+(function () {
+
+    const statusFilter = document.getElementById(
+        "pageStatusFilter"
+    );
+
+    const indexabilityFilter = document.getElementById(
+        "pageIndexabilityFilter"
+    );
+
+    const table = document.getElementById(
+        "pagesTable"
+    );
+
+    if (!table) {
+        return;
+    }
+
+
+    function applyPageFilters() {
+
+        const statusValue = (
+            statusFilter ? statusFilter.value : ""
+        );
+
+        const indexValue = (
+            indexabilityFilter ? indexabilityFilter.value : ""
+        ).toLowerCase();
+
+        table.querySelectorAll(
+            "tbody tr"
+        ).forEach(function (row) {
+
+            const status = (
+                row.dataset.status || ""
+            ).toString();
+
+            const indexability = (
+                row.dataset.indexability || ""
+            ).toLowerCase();
+
+            let statusMatches = true;
+
+            if (statusValue === "200") {
+
+                statusMatches = status === "200";
+
+            } else if (statusValue) {
+
+                statusMatches = status.startsWith(
+                    statusValue
+                );
+
+            }
+
+
+            let indexMatches = true;
+
+            if (indexValue === "indexable") {
+
+                indexMatches = [
+                    "true",
+                    "yes",
+                    "indexable"
+                ].includes(indexability);
+
+            } else if (indexValue === "non-indexable") {
+
+                indexMatches = [
+                    "false",
+                    "no",
+                    "non-indexable"
+                ].includes(indexability);
+
+            }
+
+
+            row.classList.toggle(
+                "hidden",
+                !(statusMatches && indexMatches)
+            );
+
+        });
+
+    }
+
+
+    if (statusFilter) {
+
+        statusFilter.addEventListener(
+            "change",
+            applyPageFilters
+        );
+
+    }
+
+    if (indexabilityFilter) {
+
+        indexabilityFilter.addEventListener(
+            "change",
+            applyPageFilters
+        );
+
+    }
+
+})();
+
+
+/* ======================================================
+   5. ISSUE FILTERS
+====================================================== */
+
+(function () {
+
+    const severityFilter = document.getElementById(
+        "issueSeverityFilter"
+    );
+
+    const categoryFilter = document.getElementById(
+        "issueCategoryFilter"
+    );
+
+    const table = document.getElementById(
+        "issuesTable"
+    );
+
+    if (!table) {
+        return;
+    }
+
+
+    function applyIssueFilters() {
+
+        const severity = (
+            severityFilter ? severityFilter.value : ""
+        ).toLowerCase();
+
+        const category = (
+            categoryFilter ? categoryFilter.value : ""
+        ).toLowerCase();
+
+
+        table.querySelectorAll(
+            "tbody tr"
+        ).forEach(function (row) {
+
+            const rowSeverity = (
+                row.dataset.severity || ""
+            ).toLowerCase();
+
+            const rowCategory = (
+                row.dataset.category || ""
+            ).toLowerCase();
+
+            const severityMatches = (
+                !severity || rowSeverity === severity
+            );
+
+            const categoryMatches = (
+                !category || rowCategory === category
+            );
+
+            row.classList.toggle(
+                "hidden",
+                !(severityMatches && categoryMatches)
+            );
+
+        });
+
+    }
+
+
+    if (severityFilter) {
+
+        severityFilter.addEventListener(
+            "change",
+            applyIssueFilters
+        );
+
+    }
+
+    if (categoryFilter) {
+
+        categoryFilter.addEventListener(
+            "change",
+            applyIssueFilters
+        );
+
+    }
+
+})();
+
+
+/* ======================================================
+   6. PRINT
+====================================================== */
+
+(function () {
+
+    const printButtons = [
+        document.getElementById("printButton"),
+        document.getElementById("overviewPrintButton")
+    ];
+
+    printButtons.forEach(function (button) {
+
+        if (!button) {
+            return;
+        }
+
+        button.addEventListener(
+            "click",
+            function () {
+
+                window.print();
+
+            }
+        );
+
+    });
+
+})();
+
+
+/* ======================================================
+   7. REFRESH
+====================================================== */
+
+(function () {
+
+    const refreshButton = document.getElementById(
+        "refreshButton"
+    );
+
+    if (!refreshButton) {
+        return;
+    }
+
+    refreshButton.addEventListener(
+        "click",
+        function () {
+
+            window.location.reload();
+
+        }
+    );
+
+})();
+
+
+/* ======================================================
+   8. ACCESSIBILITY
+====================================================== */
+
+(function () {
+
+    document.querySelectorAll(
+        "a[target='_blank']"
+    ).forEach(function (link) {
+
+        link.setAttribute(
+            "rel",
+            "noopener noreferrer"
+        );
+
+    });
+
+})();
+
+</script>
+
+</body>
 </html>

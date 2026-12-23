@@ -133,6 +133,7 @@ def _canonical_value(value: Any) -> Any:
     Original stored records are not modified by this conversion.
 
     Supports:
+    - Strings and primitive values.
     - Dictionaries and mappings.
     - Lists and tuples.
     - Sets.
@@ -149,6 +150,9 @@ def _canonical_value(value: Any) -> Any:
 
     if isinstance(value, Enum):
         return _canonical_value(value.value)
+
+    if isinstance(value, str):
+        return value
 
     if isinstance(value, bool):
         return value
@@ -240,9 +244,6 @@ def _canonical_value(value: Any) -> Any:
         except Exception:
             pass
 
-    # Avoid using arbitrary repr() output for identity generation.
-    # Unsupported values must be converted before being used
-    # as record identity fields.
     raise InvalidRecordError(
         f"Unsupported value type for deterministic serialization: "
         f"{type(value).__name__}."
