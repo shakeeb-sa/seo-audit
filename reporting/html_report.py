@@ -1591,8 +1591,7 @@ def generate_html_report(
         else {}
     )
 
-    # Recover authoritative crawl statistics from report metadata.
-    # The scheduler records failed URLs separately from page records.
+    # Recover authoritative crawl statistics from scheduler metadata.
     if isinstance(metadata, Mapping):
 
         crawl_summary = metadata.get(
@@ -1607,25 +1606,32 @@ def generate_html_report(
                 {},
             )
 
-            if isinstance(status_counts, Mapping):
+            if not isinstance(status_counts, Mapping):
+                status_counts = {}
 
-                if "failed_pages" not in summary_input:
+            # The scheduler uses "failed" for failed URLs.
+            if "failed_pages" not in summary_input:
 
-                    summary_input["failed_pages"] = _to_int(
-                        status_counts.get("failed", 0)
+                summary_input["failed_pages"] = _to_int(
+                    crawl_summary.get(
+                        "failed_count",
+                        status_counts.get("failed", 0),
                     )
+                )
 
-                if "successful_pages" not in summary_input:
+            # The scheduler uses "completed", not "success".
+            if "successful_pages" not in summary_input:
 
-                    summary_input["successful_pages"] = _to_int(
-                        status_counts.get("success", 0)
+                summary_input["successful_pages"] = _to_int(
+                    crawl_summary.get(
+                        "completed_count",
+                        status_counts.get("completed", 0),
                     )
+                )
 
-                if "redirected_pages" not in summary_input:
-
-                    summary_input["redirected_pages"] = _to_int(
-                        status_counts.get("redirected", 0)
-                    )
+            # Redirected pages are calculated from actual HTTP
+            # response status codes in the page records.
+            # Scheduler crawl statuses do not contain this metric.
 
     summary_data = _build_summary(
         normalized,

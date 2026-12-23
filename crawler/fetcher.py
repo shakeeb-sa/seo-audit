@@ -1179,6 +1179,7 @@ class HTTPFetcher:
             timeout=timeout,
             limits=limits,
             follow_redirects=False,
+            max_redirects=self.max_redirects,
             verify=self.verify_ssl,
             http2=self.http2,
             headers={
@@ -1625,7 +1626,6 @@ class HTTPFetcher:
                     params=params,
                     timeout=request_timeout,
                     follow_redirects=redirect_setting,
-                    max_redirects=redirects,
                 ) as response:
 
                     headers_received = time.perf_counter()
