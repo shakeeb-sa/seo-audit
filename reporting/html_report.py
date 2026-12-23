@@ -1333,7 +1333,9 @@ def render_dashboard(
             "The rendered dashboard is empty."
         )
 
-    if "<!DOCTYPE html>" not in rendered_html.upper():
+    if not rendered_html.lstrip().upper().startswith(
+        "<!DOCTYPE HTML>"
+    ):
 
         LOGGER.warning(
             "Rendered dashboard does not begin with a standard "
@@ -1582,9 +1584,52 @@ def generate_html_report(
     # 4. Build summary and context
     # --------------------------------------------------------
 
+    # Preserve explicitly supplied summary information.
+    summary_input = (
+        dict(summary)
+        if isinstance(summary, Mapping)
+        else {}
+    )
+
+    # Recover authoritative crawl statistics from report metadata.
+    # The scheduler records failed URLs separately from page records.
+    if isinstance(metadata, Mapping):
+
+        crawl_summary = metadata.get(
+            "crawl_summary",
+            {},
+        )
+
+        if isinstance(crawl_summary, Mapping):
+
+            status_counts = crawl_summary.get(
+                "status_counts",
+                {},
+            )
+
+            if isinstance(status_counts, Mapping):
+
+                if "failed_pages" not in summary_input:
+
+                    summary_input["failed_pages"] = _to_int(
+                        status_counts.get("failed", 0)
+                    )
+
+                if "successful_pages" not in summary_input:
+
+                    summary_input["successful_pages"] = _to_int(
+                        status_counts.get("success", 0)
+                    )
+
+                if "redirected_pages" not in summary_input:
+
+                    summary_input["redirected_pages"] = _to_int(
+                        status_counts.get("redirected", 0)
+                    )
+
     summary_data = _build_summary(
         normalized,
-        summary,
+        summary_input,
     )
 
     context = build_template_context(
