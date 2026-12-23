@@ -35,6 +35,7 @@ Dependencies: httpx (already included in requirements.txt).
 from __future__ import annotations
 
 import asyncio
+import math
 import random
 import re
 import time
@@ -59,11 +60,13 @@ DEFAULT_WRITE_TIMEOUT = 15.0
 DEFAULT_POOL_TIMEOUT = 10.0
 
 DEFAULT_MAX_REDIRECTS = 10
-DEFAULT_MAX_RETRIES = 3
 
-DEFAULT_RETRY_BACKOFF_BASE = 0.75
-DEFAULT_RETRY_BACKOFF_MAX = 30.0
-DEFAULT_RETRY_JITTER = 0.5
+# Conservative retry defaults.
+DEFAULT_MAX_RETRIES = 2
+
+DEFAULT_RETRY_BACKOFF_BASE = 3.0
+DEFAULT_RETRY_BACKOFF_MAX = 60.0
+DEFAULT_RETRY_JITTER = 1.0
 
 DEFAULT_MAX_RESPONSE_BYTES = 20 * 1024 * 1024
 
@@ -81,7 +84,6 @@ SUPPORTED_SCHEMES = frozenset({
 RETRYABLE_STATUSES = frozenset({
     408,
     425,
-    429,
     500,
     502,
     503,
@@ -104,7 +106,6 @@ BLOCKED_STATUSES = frozenset({
 SUCCESS_STATUS_MIN = 200
 SUCCESS_STATUS_MAX = 300
 
-MAX_RETRY_AFTER_SECONDS = 300.0
 
 DEFAULT_ENCODING = "utf-8"
 
@@ -706,11 +707,15 @@ def _extract_content_length(
         return None
 
 
+
 def _retry_after_seconds(
     value: str | None,
 ) -> float | None:
     """
-    Parse Retry-After as either delta seconds or HTTP date.
+    Parse Retry-After as delta seconds or HTTP date.
+
+    Preserve the full valid server-requested delay.
+    Never silently shorten Retry-After.
     """
 
     if not value:
@@ -720,13 +725,10 @@ def _retry_after_seconds(
 
         seconds = float(value.strip())
 
-        if seconds < 0:
+        if not math.isfinite(seconds) or seconds < 0:
             return None
 
-        return min(
-            seconds,
-            MAX_RETRY_AFTER_SECONDS,
-        )
+        return seconds
 
     except ValueError:
         pass
@@ -736,6 +738,7 @@ def _retry_after_seconds(
         retry_date = parsedate_to_datetime(value)
 
         if retry_date.tzinfo is None:
+
             retry_date = retry_date.replace(
                 tzinfo=timezone.utc
             )
@@ -745,13 +748,18 @@ def _retry_after_seconds(
             - datetime.now(timezone.utc)
         ).total_seconds()
 
-        return min(
-            max(seconds, 0.0),
-            MAX_RETRY_AFTER_SECONDS,
+        return max(
+            seconds,
+            0.0,
         )
 
-    except (TypeError, ValueError, OverflowError):
+    except (
+        TypeError,
+        ValueError,
+        OverflowError,
+    ):
         return None
+
 
 
 # ============================================================
@@ -1222,20 +1230,27 @@ class HTTPFetcher:
     # RETRY HELPERS
     # ========================================================
 
+
     def _backoff_delay(
         self,
         attempt: int,
         retry_after: float | None = None,
     ) -> float:
         """
-        Calculate bounded exponential backoff with jitter.
+        Calculate exponential backoff with jitter.
 
-        Retry-After is respected when supplied.
+        Retry-After takes precedence over the local
+        backoff limit and must not be shortened.
         """
 
         exponential = (
             self.retry_backoff_base
             * (2 ** max(attempt - 1, 0))
+        )
+
+        exponential = min(
+            exponential,
+            self.retry_backoff_max,
         )
 
         jitter = random.uniform(
@@ -1252,16 +1267,11 @@ class HTTPFetcher:
 
             calculated = max(
                 calculated,
-                min(
-                    retry_after,
-                    MAX_RETRY_AFTER_SECONDS,
-                ),
+                retry_after,
             )
 
-        return min(
-            calculated,
-            MAX_RETRY_AFTER_SECONDS,
-        )
+        return calculated
+
 
     @staticmethod
     def _can_retry_method(

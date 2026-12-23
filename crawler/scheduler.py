@@ -52,17 +52,17 @@ from urllib.parse import urlsplit, urlunsplit
 # DEFAULTS
 # ============================================================
 
-DEFAULT_CONCURRENCY = 8
-DEFAULT_PER_HOST_CONCURRENCY = 2
+DEFAULT_CONCURRENCY = 4
+DEFAULT_PER_HOST_CONCURRENCY = 1
 DEFAULT_MAX_DEPTH = 10
 DEFAULT_MAX_URLS = 10_000
-DEFAULT_PER_HOST_DELAY = 0.5
+DEFAULT_PER_HOST_DELAY = 3.0
 DEFAULT_RESPECT_ROBOTS = True
 DEFAULT_USER_AGENT = "SEO-Auditor"
 
 
 # ============================================================
-# EXCEPTIONS AND STATUSES
+# EXCEPTIONS AND STATUSES   
 # ============================================================
 
 class SchedulerError(Exception):
