@@ -474,7 +474,13 @@ def protect_formula(
 def clean_excel_text(
     value: Any,
 ) -> Any:
-    """Remove invalid XML control characters and respect cell limits."""
+    """
+    Remove invalid XML control characters and safely enforce
+    Excel's 32,767-character cell limit.
+
+    Oversized values are truncated only in the summary workbook.
+    The original input dataset is not modified.
+    """
 
     if not isinstance(value, str):
         return value
@@ -487,9 +493,24 @@ def clean_excel_text(
 
     if len(value) > EXCEL_MAX_CELL_LENGTH:
 
-        raise ValueError(
-            "A value exceeds Excel's 32,767-character limit. "
-            "It must be externalized by F048 before formatting."
+        marker = " ... [TRUNCATED: EXCEL CELL LIMIT]"
+
+        available_length = (
+            EXCEL_MAX_CELL_LENGTH - len(marker)
+        )
+
+        original_length = len(value)
+
+        value = (
+            value[:available_length]
+            + marker
+        )
+
+        LOGGER.warning(
+            "Excel summary cell value truncated: "
+            "original_length=%s, maximum_length=%s.",
+            original_length,
+            EXCEL_MAX_CELL_LENGTH,
         )
 
     return protect_formula(

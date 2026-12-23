@@ -852,26 +852,18 @@ def is_element_hidden(
     """
     Detect common HTML and inline-style hidden states.
 
-    Checks:
-    - hidden attribute.
-    - aria-hidden=true.
-    - input type=hidden.
-    - inline display:none.
-    - inline visibility:hidden.
-    - inline content-visibility:hidden.
-
-    Limitation:
-    External stylesheets, CSS media queries, pseudo-elements,
-    computed browser styles and off-screen positioning cannot
-    be reliably evaluated by BeautifulSoup.
-
-    Browser-computed visibility should be added through
-    the renderer integration when available.
+    Safely handles decomposed BeautifulSoup elements whose
+    attrs property may be None.
     """
 
     current: Any = tag
 
     while isinstance(current, Tag):
+
+        # BeautifulSoup sets attrs to None when an element
+        # has been decomposed. Do not inspect such elements.
+        if not isinstance(current.attrs, Mapping):
+            return False
 
         if current.has_attr("hidden"):
             return True
@@ -893,7 +885,7 @@ def is_element_hidden(
                     "type",
                     "",
                 )
-            ).lower() == "hidden"
+            ).strip().lower() == "hidden"
         ):
             return True
 

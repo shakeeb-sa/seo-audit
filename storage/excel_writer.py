@@ -1345,6 +1345,7 @@ class ExcelDatasetWriter:
     # WORKSHEET CELLS
     # --------------------------------------------------------
 
+
     def _make_cell(
         self,
         worksheet,
@@ -1355,9 +1356,19 @@ class ExcelDatasetWriter:
         sheet: str,
         row_number: int,
         column: str,
+        dataset_stats: DatasetExportStats,
     ):
+        """
+        Create an Excel cell and correctly record conversion
+        statistics for externalized, sanitized and protected values.
+        """
 
-        converted, _, _, _ = self._convert_cell(
+        (
+            converted,
+            externalized,
+            sanitized,
+            formula_protected,
+        ) = self._convert_cell(
             value,
             dataset=dataset,
             workbook=workbook,
@@ -1365,6 +1376,15 @@ class ExcelDatasetWriter:
             row_number=row_number,
             column=column,
         )
+
+        if externalized:
+            dataset_stats.externalized_cells += 1
+
+        if sanitized:
+            dataset_stats.sanitized_cells += 1
+
+        if formula_protected:
+            dataset_stats.formula_protected_cells += 1
 
         cell = WriteOnlyCell(
             worksheet,
@@ -1381,14 +1401,12 @@ class ExcelDatasetWriter:
 
             if isinstance(converted, str):
 
-                if converted.startswith("'"):
-                    pass
-
-                else:
+                if not converted.startswith("'"):
 
                     cell.hyperlink = converted
 
         return cell
+
 
     # --------------------------------------------------------
     # SHEET WIDTHS
@@ -1809,6 +1827,7 @@ class ExcelDatasetWriter:
                         sheet=sheet_name,
                         row_number=source_row_number,
                         column=column,
+                        dataset_stats=dataset_stats,
                     )
                 )
 

@@ -1584,6 +1584,7 @@ def generate_html_report(
     # 4. Build summary and context
     # --------------------------------------------------------
 
+
     # Preserve explicitly supplied summary information.
     summary_input = (
         dict(summary)
@@ -1609,29 +1610,62 @@ def generate_html_report(
             if not isinstance(status_counts, Mapping):
                 status_counts = {}
 
-            # The scheduler uses "failed" for failed URLs.
-            if "failed_pages" not in summary_input:
-
-                summary_input["failed_pages"] = _to_int(
-                    crawl_summary.get(
-                        "failed_count",
-                        status_counts.get("failed", 0),
-                    )
+            completed_count = _to_int(
+                crawl_summary.get(
+                    "completed_count",
+                    status_counts.get("completed", 0),
                 )
+            )
 
-            # The scheduler uses "completed", not "success".
-            if "successful_pages" not in summary_input:
-
-                summary_input["successful_pages"] = _to_int(
-                    crawl_summary.get(
-                        "completed_count",
-                        status_counts.get("completed", 0),
-                    )
+            failed_count = _to_int(
+                crawl_summary.get(
+                    "failed_count",
+                    status_counts.get("failed", 0),
                 )
+            )
 
-            # Redirected pages are calculated from actual HTTP
-            # response status codes in the page records.
-            # Scheduler crawl statuses do not contain this metric.
+            scheduled_count = _to_int(
+                crawl_summary.get(
+                    "scheduled_count",
+                    0,
+                )
+            )
+
+            skipped_count = _to_int(
+                crawl_summary.get(
+                    "skipped_count",
+                    sum(
+                        _to_int(count)
+                        for status, count in status_counts.items()
+                        if str(status).startswith("skipped_")
+                    ),
+                )
+            )
+
+            summary_input.setdefault(
+                "crawl_scheduled_count",
+                scheduled_count,
+            )
+
+            summary_input.setdefault(
+                "crawl_completed_count",
+                completed_count,
+            )
+
+            summary_input.setdefault(
+                "crawl_failed_count",
+                failed_count,
+            )
+
+            summary_input.setdefault(
+                "crawl_skipped_count",
+                skipped_count,
+            )
+
+            summary_input.setdefault(
+                "crawl_status_counts",
+                dict(status_counts),
+            )
 
     summary_data = _build_summary(
         normalized,
@@ -1650,6 +1684,7 @@ def generate_html_report(
         partial_data=partial_data,
         dashboard_version=dashboard_version,
     )
+
 
     # --------------------------------------------------------
     # 5. Render HTML

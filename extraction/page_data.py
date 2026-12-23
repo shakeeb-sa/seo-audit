@@ -1498,6 +1498,165 @@ class PageDataAssembler:
 
         method(**payload)
 
+
+    def persist_extractor_result(
+        self,
+        *,
+        extractor_name: str,
+        result: Mapping[str, Any],
+        page_id: str,
+    ) -> None:
+        """
+        Persist extractor-produced records into the central
+        DataManager.
+
+        Supported datasets:
+        - links
+        - images
+        - resources
+        - page_resources
+        - structured_data
+        """
+
+        if self.data_manager is None:
+            return
+
+        if not isinstance(result, Mapping):
+            return
+
+        manager = self.data_manager
+
+        def save_records(
+            dataset: str,
+            records: Any,
+            *,
+            record_type: str | None = None,
+            extraction_source: str | None = None,
+        ) -> None:
+
+            if not isinstance(records, list):
+                return
+
+            if not manager.dataset_exists(dataset):
+                LOGGER.warning(
+                    "Dataset %s is unavailable.",
+                    dataset,
+                )
+                return
+
+            for record in records:
+
+                if not isinstance(record, Mapping):
+                    continue
+
+                payload = dict(record)
+
+                payload.setdefault(
+                    "page_id",
+                    page_id,
+                )
+
+                if record_type:
+                    payload.setdefault(
+                        "structured_data_type",
+                        record_type,
+                    )
+
+                if extraction_source:
+                    payload.setdefault(
+                        "extraction_source",
+                        extraction_source,
+                    )
+
+                manager.add_record(
+                    dataset,
+                    payload,
+                    on_duplicate="return",
+                )
+
+        # ------------------------------------------------
+        # LINKS
+        # ------------------------------------------------
+
+        if extractor_name == "links":
+
+            for source_name in (
+                "source",
+                "rendered",
+            ):
+
+                source_result = result.get(
+                    source_name,
+                    {},
+                )
+
+                if isinstance(source_result, Mapping):
+
+                    save_records(
+                        "links",
+                        source_result.get("links", []),
+                        extraction_source=source_name,
+                    )
+
+        # ------------------------------------------------
+        # IMAGES
+        # ------------------------------------------------
+
+        elif extractor_name == "images":
+
+            for source_name in (
+                "source",
+                "rendered",
+            ):
+
+                source_result = result.get(
+                    source_name,
+                    {},
+                )
+
+                if isinstance(source_result, Mapping):
+
+                    save_records(
+                        "images",
+                        source_result.get("images", []),
+                        extraction_source=source_name,
+                    )
+
+        # ------------------------------------------------
+        # RESOURCES
+        # ------------------------------------------------
+
+        elif extractor_name == "resources":
+
+            save_records(
+                "resources",
+                result.get("resources", []),
+            )
+
+            save_records(
+                "page_resources",
+                result.get("relationships", []),
+            )
+
+        # ------------------------------------------------
+        # STRUCTURED DATA
+        # ------------------------------------------------
+
+        elif extractor_name == "schema":
+
+            for record_type in (
+                "blocks",
+                "entities",
+                "properties",
+                "relationships",
+            ):
+
+                save_records(
+                    "structured_data",
+                    result.get(record_type, []),
+                    record_type=record_type,
+                )
+
     # --------------------------------------------------------
     # SOURCE NORMALIZATION
     # --------------------------------------------------------
@@ -1968,6 +2127,7 @@ class PageDataAssembler:
                     browser_requests=browser_requests,
                 )
 
+
                 extraction_results[
                     source_name
                 ][
@@ -1977,6 +2137,41 @@ class PageDataAssembler:
                 extractor_statuses.append(
                     status
                 )
+
+                # Persist extractor-produced records into the
+                # central DataManager so the CLI can export them.
+                try:
+                    self.persist_extractor_result(
+                        extractor_name=adapter.name,
+                        result=result,
+                        page_id=page_id,
+                    )
+
+                except Exception:
+
+                    LOGGER.exception(
+                        "Could not persist %s extraction "
+                        "records for %s.",
+                        adapter.name,
+                        effective_url,
+                    )
+
+                    diagnostics.append(
+                        make_diagnostic(
+                            page_id=page_id,
+                            page_url=effective_url,
+                            category="extractor_persistence_error",
+                            severity="error",
+                            message=(
+                                f"Could not persist {adapter.name} "
+                                "extraction records."
+                            ),
+                            stage="storage",
+                            extractor=adapter.name,
+                            source=source_name,
+                            index=len(diagnostics) + 1,
+                        )
+                    )
 
                 for item in extract_result_diagnostics(
                     result
@@ -2014,6 +2209,7 @@ class PageDataAssembler:
                             details=dict(item),
                         )
                     )
+
 
         # ----------------------------------------------------
         # Missing source diagnostics

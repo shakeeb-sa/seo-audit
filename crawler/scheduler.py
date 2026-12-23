@@ -42,6 +42,7 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from enum import Enum
 from typing import Any, Callable, Iterable, Mapping
 from urllib.parse import urlsplit, urlunsplit
@@ -623,6 +624,17 @@ class CrawlScheduler:
             float,
         ] = {}
 
+        # Dynamic cooldown state for hosts returning HTTP 429.
+        self._host_cooldown_until: dict[
+            str,
+            float,
+        ] = {}
+
+        self._host_429_count: dict[
+            str,
+            int,
+        ] = {}
+
         self._stats_lock = asyncio.Lock()
 
         # ----------------------------------------------------
@@ -1183,8 +1195,8 @@ class CrawlScheduler:
         host: str,
     ) -> None:
         """
-        Enforce minimum spacing between request starts
-        for the same host.
+        Enforce minimum spacing and adaptive cooldown
+        between requests to the same host.
         """
 
         lock = self._host_rate_locks.setdefault(
@@ -1194,22 +1206,184 @@ class CrawlScheduler:
 
         async with lock:
 
-            now = time.monotonic()
+            while True:
 
-            previous = self._host_last_start.get(host)
+                now = time.monotonic()
 
-            if previous is not None:
-
-                wait_for = (
-                    self.per_host_delay
-                    - (now - previous)
+                previous = self._host_last_start.get(
+                    host
                 )
 
-                if wait_for > 0:
+                interval_wait = 0.0
 
-                    await asyncio.sleep(wait_for)
+                if previous is not None:
 
-            self._host_last_start[host] = time.monotonic()
+                    interval_wait = max(
+                        0.0,
+                        self.per_host_delay
+                        - (now - previous),
+                    )
+
+                cooldown_until = (
+                    self._host_cooldown_until.get(
+                        host,
+                        0.0,
+                    )
+                )
+
+                cooldown_wait = max(
+                    0.0,
+                    cooldown_until - now,
+                )
+
+                wait_for = max(
+                    interval_wait,
+                    cooldown_wait,
+                )
+
+                if wait_for <= 0:
+                    break
+
+                await asyncio.sleep(wait_for)
+
+            self._host_last_start[host] = (
+                time.monotonic()
+            )
+
+    def _apply_host_backoff(
+        self,
+        host: str,
+        response: Any,
+        url: str,
+    ) -> None:
+        """
+        Apply an adaptive host cooldown after HTTP 429.
+
+        Respects Retry-After when available.
+        Otherwise uses exponential backoff.
+
+        The fetcher remains responsible for retrying
+        the current HTTP request.
+        """
+
+        status = self._response_value(
+            response,
+            "status_code",
+            "status",
+        )
+
+        try:
+            status = int(status)
+        except (TypeError, ValueError):
+            return
+
+        if status != 429:
+
+            if 200 <= status < 400:
+                self._host_429_count[host] = 0
+
+            return
+
+        attempt = (
+            self._host_429_count.get(host, 0) + 1
+        )
+
+        self._host_429_count[host] = attempt
+
+        # Read response headers.
+        headers = self._response_value(
+            response,
+            "response_headers",
+            "headers",
+            default={},
+        )
+
+        retry_after = None
+
+        if isinstance(headers, Mapping):
+
+            for key, value in headers.items():
+
+                if str(key).lower() == "retry-after":
+                    retry_after = value
+                    break
+
+        delay = None
+
+        # Retry-After may contain seconds or an HTTP date.
+        if retry_after is not None:
+
+            try:
+
+                delay = max(
+                    0.0,
+                    float(retry_after),
+                )
+
+            except (TypeError, ValueError):
+
+                try:
+
+                    retry_date = parsedate_to_datetime(
+                        str(retry_after)
+                    )
+
+                    if retry_date.tzinfo is None:
+
+                        retry_date = retry_date.replace(
+                            tzinfo=timezone.utc
+                        )
+
+                    delay = max(
+                        0.0,
+                        (
+                            retry_date
+                            - datetime.now(timezone.utc)
+                        ).total_seconds(),
+                    )
+
+                except (
+                    TypeError,
+                    ValueError,
+                    OverflowError,
+                ):
+
+                    delay = None
+
+        # Fallback exponential backoff.
+        if delay is None:
+
+            delay = min(
+                120.0,
+                2.0 * (2 ** min(attempt - 1, 6)),
+            )
+
+        cooldown_until = (
+            time.monotonic() + delay
+        )
+
+        self._host_cooldown_until[host] = max(
+            self._host_cooldown_until.get(
+                host,
+                0.0,
+            ),
+            cooldown_until,
+        )
+
+        self._add_diagnostic(
+            "http_429_host_backoff",
+            (
+                f"Host returned HTTP 429. "
+                f"Next request delayed by {delay:.2f} seconds."
+            ),
+            url,
+            {
+                "host": host,
+                "attempt": attempt,
+                "retry_after": retry_after,
+                "delay_seconds": delay,
+            },
+        )
 
     # ========================================================
     # FETCHER INTEGRATION
@@ -1370,6 +1544,12 @@ class CrawlScheduler:
 
                 response = await self._fetch(request.url)
 
+                self._apply_host_backoff(
+                    host,
+                    response,
+                    request.url,
+                )
+
             record.response = response
 
             record.http_status = self._response_value(
@@ -1395,11 +1575,20 @@ class CrawlScheduler:
                 "error_message",
             )
 
-            # An HTTP 4xx or 5xx is still a successfully
-            # fetched response. Only a network/fetch failure
-            # without an HTTP status is classified as failed.
+            # HTTP 429 is a rate-limit failure, not a
+            # successfully crawled page.
 
-            if (
+            if record.http_status == 429:
+
+                record.status = CrawlStatus.FAILED
+
+                record.error_category = "rate_limited"
+
+                record.error_message = (
+                    "The server returned HTTP 429 Too Many Requests."
+                )
+
+            elif (
                 record.http_status is None
                 and error_category
             ):
@@ -1414,6 +1603,8 @@ class CrawlScheduler:
 
             else:
 
+                # Other HTTP responses remain available
+                # for SEO analysis, including 404 and 500.
                 record.status = CrawlStatus.COMPLETED
 
             # ------------------------------------------------
