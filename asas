@@ -1,4 +1,4 @@
-lets start generate the | F020 | `crawler/url_manager.py` | URL normalization, scope, include/exclude rules, deduplication and crawl traps. |
+lets start generate the | F029 | `extraction/content.py` | Visible/main content and descriptive content metrics. |
  so i can copy from here and paste there.
 generate it here and write down the list which files we have complete and which remains 
 read the 13_FILE_BY_FILE_EXECUTION_PLAN.md and SEO_AUDITOR_MASTER_PLAN.zip 
@@ -12,3 +12,16 @@ https://cg01.sbmm.com.pk/g/g-p-6b2a9b1237088191bf877722e94a7b04-shakeeb/c/6b2a9e
 
 continue from code
 | F021 | `crawler/robots.py` | Retrieve/parse robots.txt and report permission decisions. |
+
+
+
+
+wait the replacement you said i need to do i did not do that i need you to give write down the original block from the 3. Complete crawler/robots.py code file you just generated and give replacement of it i will find that code block in the file and the replace the code block simple.
+
+give me short clear readable answer
+
+
+
+okay good but now you will never ever do this that first you are creating a file full then you again giving me the replacement of it this is not a good way of generating a file when you are generating a file you are suppose to generate it full without mistakes is that clear?
+
+give me short clear readable answer
