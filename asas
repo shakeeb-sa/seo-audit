@@ -56,8 +56,80 @@ please write down original code blocks which needs to be updated write down orig
 
 okay done
 
-okay we will fix the analysis/accessibility.py.  file first read the analysis/accessibility.py.  file from the seo-audit-current.zip from source and write down the original code blocks/block which needs to be fixed and then write down the replacement of those code blocks so i can copy and paste and fix them read the SEO_AUDITOR_REPAIR_HANDOFF.zip
+okay we will fix the audit.py.  file first read the audit.py.  file from the seo-audit-current.zip from source and write down the original code blocks/block which needs to be fixed and then write down the replacement of those code blocks so i can copy and paste and fix them read the SEO_AUDITOR_REPAIR_HANDOFF.zip
 
 
 
-listen that please mention the original code block from the file from the file of performance py man which i just gave you and dont make it complicated for me just write down the original block and write down the update block so i could just replace it its just that simple man and if i need to put new code blocks then just mention the original code line and tell me either i have to put the new code block above of that line or do i need put below of that code line, that my request please understand and also do not just say this code is too big i am not gonna right it, the point of making changes one file at a time that we could write down original code block fully and then replace the entire code block with the update code block make things easy for me dude not hard and dont write those code blocks which has no purpose like dont make me confuse man and also write down the important terminal command which i will run after i done fixes and i will run them and get the result then we will move to other file there should be not any kind of confusion in that and aslo please do not mention other file code man when we are fixing a file it make confusion man all understood mate or do i have to beg more?
+listen i did not change anything you just did i request that please mention the original code block from the file from the file of performance py man which i just gave you and dont make it complicated for me just write down the original block and write down the update block so i could just replace it its just that simple man and if i need to put new code blocks then just mention the original code line and tell me either i have to put the new code block above of that line or do i need put below of that code line, that my request please understand and also do not just say this code is too big i am not gonna right it, the point of making changes one file at a time that we could write down original code block fully and then replace the entire code block with the update code block make things easy for me dude not hard and dont write those code blocks which has no purpose like dont make me confuse man and also write down the important terminal command which i will run after i done fixes and i will run them and get the result then we will move to other file there should be not any kind of confusion in that and aslo please do not mention other file code man when we are fixing a file it make confusion man all understood mate or do i have to beg more?
+
+
+https://cg01.sbmm.com.pk/g/g-p-6b2a9b1237088191bf877722e94a7b04-shakeeb/c/6b2e8359-ce24-83e9-bb60-18a396203504
+
+
+https://cg01.sbmm.com.pk/g/g-p-6b2a9b1237088191bf877722e94a7b04-shakeeb/c/6b2e8359-ce24-83e9-bb60-18a396203504
+
+
+
+
+
+
+
+
+
+
+okay we will fix the domain/extraction.py.  file first read the domain/extraction.py.  file from the SEO_Auditor_Complete_Execution_Plan.zip and seo-audit-current.zip and other source file if needed and write down the original code blocks/block which needs to be fixed and then write down the replacement of those code blocks so i can copy and paste and fix them
+
+
+
+listen i did not change anything you just did i request that please mention the original code block from the file from the file of performance py man which i just gave you and dont make it complicated for me just write down the original block and write down the update block so i could just replace it its just that simple man and if i need to put new code blocks then just mention the original code line and tell me either i have to put the new code block above of that line or do i need put below of that code line, that my request please understand and also do not just say this code is too big i am not gonna right it, the point of making changes one file at a time that we could write down original code block fully and then replace the entire code block with the update code block make things easy for me dude not hard and dont write those code blocks which has no purpose like dont make me confuse man and also write down the important terminal command which i will run after i done fixes and i will run them and get the result then we will move to other file there should be not any kind of confusion in that and aslo please do not mention other file code man when we are fixing a file it make confusion man all understood mate or do i have to beg more? 
+
+
+
+and write down the some cmd command to test the logic i will run in the cmd 
+and write the expected result as well what that would be and the cmd command wont be more and 
+not less they will be according to the file checking only 
+
+and write down which file we have done modified and which file remains which phase is this current we are in 
+which phase remains to complete this entire plan write down the list, 
+this file is done
+C:\Users\computer lab\Desktop\audit\seo-audit\requirements.txt modified done
+C:\Users\computer lab\Desktop\audit\seo-audit\pyproject.toml no changes
+C:\Users\computer lab\Desktop\audit\seo-audit\config\defaults.py modified done
+C:\Users\computer lab\Desktop\audit\seo-audit\config\settings.py no changes
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\common.py new file done
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\audit.py new file done
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\page.py new file done
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\link.py new file done
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\finding.py new file done
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\diagnostic.py new file done
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\extraction.py new file done
+
+
+read the  and generate the 
+domain/__init__.py file so i can copy and 
+
+
+
+
+
+
+
+lets start generate the domain/audit.py so i can copy from here and paste there.
+generate it here and write down the list which files/phases we have complete and which remains 
+read the SEO_Auditor_Complete_Execution_Plan.zip and seo-audit-current.zip 
+
+write down proper file path and write down terminal run test command and also 
+write the cmd expected response
+
+this file is done
+C:\Users\computer lab\Desktop\audit\seo-audit\requirements.txt modified done
+C:\Users\computer lab\Desktop\audit\seo-audit\pyproject.toml no changes
+C:\Users\computer lab\Desktop\audit\seo-audit\config\defaults.py modified done
+C:\Users\computer lab\Desktop\audit\seo-audit\config\settings.py no changes
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\common.py new file done
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\audit.py new file done
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\page.py new file done
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\link.py new file done
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\finding.py new file done
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\diagnostic.py new file done
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\extraction.py new file done
