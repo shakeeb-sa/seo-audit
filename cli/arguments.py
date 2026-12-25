@@ -829,6 +829,16 @@ def normalize_arguments(
     """
 
     # --------------------------------------------------------
+    # GLOBAL ARGUMENT VALIDATION
+    # --------------------------------------------------------
+
+    if args.verbose and args.quiet:
+
+        raise ValueError(
+            "--verbose and --quiet cannot be used together."
+        )
+
+    # --------------------------------------------------------
     # DEFAULT EXECUTION
     # --------------------------------------------------------
 
@@ -858,11 +868,7 @@ def normalize_arguments(
         if args.html_dir is None:
             args.html_dir = args.output_dir
 
-        if args.verbose and args.quiet:
 
-            raise ValueError(
-                "--verbose and --quiet cannot be used together."
-            )
 
         if args.max_depth < 0 or args.max_urls < 0:
 
@@ -975,6 +981,8 @@ def arguments_to_overrides(
             "use_configured_seed",
             False,
         ),
+        "verbose": args.verbose,
+        "quiet": args.quiet,
     }
 
     if args.command == "crawl":

@@ -1482,7 +1482,10 @@ class SecurityAnalyzer:
 
                 if (
                     name == "strict-transport-security"
-                    and not https_page
+                    and (
+                        not https_page
+                        or not self.config.inspect_hsts
+                    )
                 ):
                     continue
 
@@ -1496,12 +1499,15 @@ class SecurityAnalyzer:
             if not self.config.inspect_header_values:
                 continue
 
-            self._evaluate_header_value(
-                name,
-                value or "",
-                page_url=page_url,
-                headers=headers,
-            )
+            # Inspect every supplied value, not just the first.
+            for header_value in record["values"]:
+
+                self._evaluate_header_value(
+                    name,
+                    header_value,
+                    page_url=page_url,
+                    headers=headers,
+                )
 
         return records
 
@@ -1620,6 +1626,9 @@ class SecurityAnalyzer:
         }
 
         if name == "strict-transport-security":
+
+            if not self.config.inspect_hsts:
+                return
 
             if not is_https_url(page_url):
                 return
@@ -2074,31 +2083,37 @@ class SecurityAnalyzer:
                 "samesite_unrecognized"
             )
 
-        if (
-            prefix == "__Secure-"
-            and secure is not True
-        ):
+        # ----------------------------------------------------
+        # COOKIE PREFIX VALIDATION
+        # ----------------------------------------------------
 
-            issues.append(
-                "secure_prefix_without_secure"
-            )
+        if self.config.check_cookie_prefixes:
 
-        if prefix == "__Host-":
+            if (
+                prefix == "__Secure-"
+                and secure is not True
+            ):
 
-            if secure is not True:
                 issues.append(
-                    "host_prefix_without_secure"
+                    "secure_prefix_without_secure"
                 )
 
-            if raw.get("path") != "/":
-                issues.append(
-                    "host_prefix_invalid_path"
-                )
+            if prefix == "__Host-":
 
-            if raw.get("domain"):
-                issues.append(
-                    "host_prefix_has_domain"
-                )
+                if secure is not True:
+                    issues.append(
+                        "host_prefix_without_secure"
+                    )
+
+                if raw.get("path") != "/":
+                    issues.append(
+                        "host_prefix_invalid_path"
+                    )
+
+                if raw.get("domain"):
+                    issues.append(
+                        "host_prefix_has_domain"
+                    )
 
         return CookieRecord(
             name=name,
@@ -2711,6 +2726,31 @@ class SecurityAnalyzer:
                 record
             )
 
+            # ------------------------------------------------
+            # EXTERNAL RESOURCE FILTER
+            # ------------------------------------------------
+
+            page_host = safe_urlsplit(
+                page_url
+            ).hostname
+
+            resource_host = safe_urlsplit(
+                record["normalized_url"]
+            ).hostname
+
+            is_external = (
+                page_host is not None
+                and resource_host is not None
+                and page_host.casefold()
+                != resource_host.casefold()
+            )
+
+            if (
+                is_external
+                and not self.config.check_external_resources
+            ):
+                continue
+
             if record["is_mixed_content"]:
 
                 active = (
@@ -2820,14 +2860,27 @@ class SecurityAnalyzer:
             for item in findings
         )
 
+        # ----------------------------------------------------
+        # SECURITY HEADER COVERAGE
+        # ----------------------------------------------------
+
+        inspected_headers = [
+            item
+            for item in headers
+            if item.get("inspection_status") in {
+                "available",
+                "available_empty",
+            }
+        ]
+
         header_present = sum(
             bool(item["present"])
-            for item in headers
+            for item in inspected_headers
         )
 
         header_missing = sum(
             not bool(item["present"])
-            for item in headers
+            for item in inspected_headers
         )
 
         cookie_issues = sum(
@@ -2846,7 +2899,7 @@ class SecurityAnalyzer:
         )
 
         return {
-            "security_headers_checked": len(headers),
+            "security_headers_checked": len(inspected_headers),
             "security_headers_present": header_present,
             "security_headers_missing": header_missing,
             "cookies_observed": len(cookies),
@@ -3185,6 +3238,49 @@ class SecurityAnalyzer:
                 "Resource observations were unavailable; mixed-content coverage is incomplete."
             )
 
+        # ----------------------------------------------------
+        # SECURITY INSPECTION COMPLETION STATUS
+        # ----------------------------------------------------
+
+        inspection_statuses = [
+            header_status,
+        ]
+
+        if self.config.inspect_cookies:
+
+            inspection_statuses.append(
+                cookie_inspection_status
+            )
+
+        if self.config.inspect_mixed_content:
+
+            inspection_statuses.append(
+                resource_inspection_status
+            )
+
+        available_statuses = {
+            "available",
+            "available_empty",
+        }
+
+        available_count = sum(
+            status in available_statuses
+            for status in inspection_statuses
+        )
+
+        if available_count == 0:
+
+            page_status = "unavailable"
+
+        elif available_count < len(inspection_statuses):
+
+            page_status = "partial"
+
+        else:
+
+            page_status = "completed"
+
+
         return SecurityPageResult(
             page_id=(
                 str(page_id)
@@ -3193,7 +3289,7 @@ class SecurityAnalyzer:
             ),
             url=normalized_url,
             final_url=normalized_final_url,
-            status="completed",
+            status=page_status,
             headers=header_records,
             cookies=cookie_records,
             resources=resource_records,
@@ -3460,6 +3556,8 @@ class SecurityAnalyzer:
 
         aggregate_summary = {
             "successful_pages": status_counts["completed"],
+            "partial_pages": status_counts["partial"],
+            "unavailable_pages": status_counts["unavailable"],
             "failed_pages": status_counts["failed"],
             "invalid_pages": status_counts["invalid_url"],
             "disabled_pages": status_counts["disabled"],

@@ -144,6 +144,7 @@ VALID_MEASUREMENT_TYPES = {
     "lab",
     "field",
     "browser",
+    "http",
     "unknown",
 }
 
@@ -166,6 +167,9 @@ def get_value(
 ) -> Any:
     """Read a field from a mapping or Python object."""
 
+    if obj is None:
+        return default
+
     if isinstance(obj, Mapping):
 
         for name in names:
@@ -174,6 +178,8 @@ def get_value(
 
             if value is not None:
                 return value
+
+        return default
 
     for name in names:
 
@@ -767,18 +773,118 @@ class PerformanceAnalyzer:
             "performance_navigation",
         )
 
-        return (
-            value
-            if isinstance(value, Mapping)
-            else None
+        if isinstance(value, Mapping):
+            return value
+
+        extraction_results = get_value(
+            page,
+            "extraction_results",
+            default={},
         )
+
+        if not isinstance(extraction_results, Mapping):
+            return None
+
+        for representation in (
+            "rendered",
+            "source",
+        ):
+
+            representation_data = extraction_results.get(
+                representation,
+                {},
+            )
+
+            if not isinstance(representation_data, Mapping):
+                continue
+
+            candidate = get_value(
+                representation_data,
+                "navigation_timing",
+                "navigation",
+                "performance",
+            )
+
+            if isinstance(candidate, Mapping):
+                return candidate
+
+        return None
 
     @staticmethod
     def _get_resource_data(
         page: Any,
     ) -> list[Any]:
+        """
+        Retrieve resource timing observations from direct
+        fields or nested PageDataResult extraction results.
 
-        value = get_value(
+        Source representation is preferred. Rendered is
+        used only as a fallback to avoid double-counting
+        the same resource observations.
+        """
+
+        def extract_records(
+            value: Any,
+        ) -> list[Any]:
+
+            if value is None:
+                return []
+
+            if not isinstance(
+                value,
+                Mapping,
+            ):
+
+                nested = get_value(
+                    value,
+                    "entries",
+                    "resources",
+                    "resource_timing",
+                    "resource_timings",
+                    default=None,
+                )
+
+                if nested is not None and nested is not value:
+
+                    return extract_records(
+                        nested
+                    )
+
+            if isinstance(value, Mapping):
+
+                for key in (
+                    "entries",
+                    "resources",
+                    "resource_timing",
+                    "resource_timings",
+                ):
+
+                    candidate = value.get(key)
+
+                    if candidate is not None:
+                        return extract_records(candidate)
+
+                return []
+
+            if isinstance(value, Sequence) and not isinstance(
+                value,
+                (str, bytes),
+            ):
+                return list(value)
+
+            if isinstance(value, Iterable) and not isinstance(
+                value,
+                (str, bytes, Mapping),
+            ):
+                return list(value)
+
+            return []
+
+        # ----------------------------------------------------
+        # DIRECT RESOURCE INPUT
+        # ----------------------------------------------------
+
+        direct = get_value(
             page,
             "resource_timing",
             "resource_timings",
@@ -787,31 +893,49 @@ class PerformanceAnalyzer:
             "resources",
         )
 
-        if value is None:
+        records = extract_records(
+            direct
+        )
+
+        if records:
+            return records
+
+        # ----------------------------------------------------
+        # NESTED EXTRACTION RESULTS
+        # ----------------------------------------------------
+
+        extraction_results = get_value(
+            page,
+            "extraction_results",
+            default={},
+        )
+
+        if not isinstance(extraction_results, Mapping):
             return []
 
-        if isinstance(value, Mapping):
-
-            if "entries" in value:
-                value = value["entries"]
-
-            else:
-                return []
-
-        if isinstance(
-            value,
-            Sequence,
-        ) and not isinstance(
-            value,
-            (str, bytes),
+        for representation in (
+            "source",
+            "rendered",
         ):
-            return list(value)
 
-        if isinstance(value, Iterable) and not isinstance(
-            value,
-            (str, bytes, Mapping),
-        ):
-            return list(value)
+            representation_data = extraction_results.get(
+                representation,
+                {},
+            )
+
+            if not isinstance(representation_data, Mapping):
+                continue
+
+            resource_result = representation_data.get(
+                "resources"
+            )
+
+            records = extract_records(
+                resource_result
+            )
+
+            if records:
+                return records
 
         return []
 
@@ -1167,35 +1291,80 @@ class PerformanceAnalyzer:
             "response_end",
         )
 
+        # ----------------------------------------------------
+        # ELAPSED NAVIGATION MILESTONES
+        # ----------------------------------------------------
+
+        def elapsed_from_navigation_start(
+            timestamp_name: str,
+        ) -> float | None:
+
+            timestamp = timestamps.get(
+                timestamp_name
+            )
+
+            if timestamp is None:
+                return None
+
+            elapsed = timestamp - start
+
+            if elapsed < 0:
+                return None
+
+            return round(
+                elapsed,
+                DEFAULT_ROUND_DIGITS,
+            )
+
         durations["dom_interactive_ms"] = (
-            timestamps.get("dom_interactive")
+            elapsed_from_navigation_start(
+                "dom_interactive"
+            )
         )
 
         durations["dom_content_loaded_ms"] = (
-            timestamps.get(
+            elapsed_from_navigation_start(
                 "dom_content_loaded_end"
             )
         )
 
         durations["load_event_ms"] = (
-            timestamps.get(
+            elapsed_from_navigation_start(
                 "load_event_end"
             )
         )
 
-        # Navigation TTFB:
-        # responseStart - requestStart.
-        #
-        # This definition reflects browser navigation timing.
-        # It must not be confused with a full page load duration.
+        # ----------------------------------------------------
+        # NAVIGATION TTFB
+        # ----------------------------------------------------
 
-        ttfb = duration(
-            "ttfb_ms",
-            "request_start",
-            "response_start",
+        request_start = timestamps.get(
+            "request_start"
         )
 
-        if ttfb is None:
+        response_start = timestamps.get(
+            "response_start"
+        )
+
+        ttfb = None
+
+        # Both timestamps must be observed.
+        # Zero timestamps represent unavailable browser data.
+
+        if (
+            request_start is not None
+            and response_start is not None
+            and request_start > start
+            and response_start > start
+            and response_start >= request_start
+        ):
+
+            ttfb = round(
+                response_start - request_start,
+                DEFAULT_ROUND_DIGITS,
+            )
+
+        else:
 
             explicit_ttfb = safe_float(
                 get_value(
@@ -1205,10 +1374,26 @@ class PerformanceAnalyzer:
                 )
             )
 
-            if explicit_ttfb is not None and explicit_ttfb >= 0:
+            if (
+                explicit_ttfb is not None
+                and explicit_ttfb >= 0
+            ):
                 ttfb = explicit_ttfb
 
+        # ----------------------------------------------------
+        # OBSERVATION AVAILABILITY
+        # ----------------------------------------------------
+
+        timing_observed = any(
+            value > start
+            for value in timestamps.values()
+        )
+
         metrics = {}
+
+        # ----------------------------------------------------
+        # TTFB
+        # ----------------------------------------------------
 
         if ttfb is not None:
 
@@ -1223,7 +1408,14 @@ class PerformanceAnalyzer:
                 ],
             )
 
-        if durations["dom_interactive_ms"] is not None:
+        # ----------------------------------------------------
+        # DOM INTERACTIVE
+        # ----------------------------------------------------
+
+        if (
+            timestamps.get("dom_interactive", 0) > start
+            and durations["dom_interactive_ms"] is not None
+        ):
 
             metrics["dom_interactive"] = self._make_metric(
                 "dom_interactive",
@@ -1233,7 +1425,14 @@ class PerformanceAnalyzer:
                 confidence="high",
             )
 
-        if durations["dom_content_loaded_ms"] is not None:
+        # ----------------------------------------------------
+        # DOM CONTENT LOADED
+        # ----------------------------------------------------
+
+        if (
+            timestamps.get("dom_content_loaded_end", 0) > start
+            and durations["dom_content_loaded_ms"] is not None
+        ):
 
             metrics["dom_content_loaded"] = self._make_metric(
                 "dom_content_loaded",
@@ -1243,7 +1442,14 @@ class PerformanceAnalyzer:
                 confidence="high",
             )
 
-        if durations["load_event_ms"] is not None:
+        # ----------------------------------------------------
+        # LOAD EVENT
+        # ----------------------------------------------------
+
+        if (
+            timestamps.get("load_event_end", 0) > start
+            and durations["load_event_ms"] is not None
+        ):
 
             metrics["load_event"] = self._make_metric(
                 "load_event",
@@ -1254,7 +1460,10 @@ class PerformanceAnalyzer:
             )
 
         return {
-            "available": bool(timestamps),
+            "available": any(
+                value > start
+                for value in timestamps.values()
+            ),
             "source": "browser_navigation_timing",
             "timings": durations,
             "timestamps": timestamps,
@@ -1322,6 +1531,7 @@ class PerformanceAnalyzer:
 
         raw_url = get_value(
             resource,
+            "normalized_url",
             "name",
             "url",
             "resource_url",
@@ -1343,11 +1553,31 @@ class PerformanceAnalyzer:
 
             return None
 
+        # ----------------------------------------------------
+        # NESTED RESOURCE TIMING
+        # ----------------------------------------------------
+
+        timing = get_value(
+            resource,
+            "timing",
+            "timings",
+            "resource_timing",
+            default={},
+        )
+
+        if not isinstance(timing, Mapping):
+            timing = {}
+
         start = safe_float(
             get_value(
                 resource,
                 "startTime",
                 "start_time",
+                default=get_value(
+                    timing,
+                    "startTime",
+                    "start_time",
+                ),
             )
         )
 
@@ -1356,6 +1586,11 @@ class PerformanceAnalyzer:
                 resource,
                 "responseEnd",
                 "response_end",
+                default=get_value(
+                    timing,
+                    "responseEnd",
+                    "response_end",
+                ),
             )
         )
 
@@ -1364,6 +1599,12 @@ class PerformanceAnalyzer:
                 resource,
                 "duration",
                 "duration_ms",
+                default=get_value(
+                    timing,
+                    "duration",
+                    "duration_ms",
+                    "total_ms",
+                ),
             )
         )
 
@@ -1374,10 +1615,15 @@ class PerformanceAnalyzer:
                 calculated = end - start
 
                 if calculated >= 0:
+
                     duration = calculated
 
         if duration is not None and duration < 0:
             duration = None
+
+         # ----------------------------------------------------
+        # RESOURCE SIZE
+        # ----------------------------------------------------
 
         transfer = safe_int(
             get_value(
@@ -1385,8 +1631,14 @@ class PerformanceAnalyzer:
                 "transferSize",
                 "transfer_size",
                 "transfer_size_bytes",
-                default=0,
-            )
+                default=get_value(
+                    timing,
+                    "transfer_size",
+                    "transfer_size_bytes",
+                    default=-1,
+                ),
+            ),
+            default=-1,
         )
 
         encoded = safe_int(
@@ -1395,8 +1647,14 @@ class PerformanceAnalyzer:
                 "encodedBodySize",
                 "encoded_body_size",
                 "encoded_body_size_bytes",
-                default=0,
-            )
+                default=get_value(
+                    timing,
+                    "encoded_body_size",
+                    "encoded_body_size_bytes",
+                    default=-1,
+                ),
+            ),
+            default=-1,
         )
 
         decoded = safe_int(
@@ -1405,9 +1663,34 @@ class PerformanceAnalyzer:
                 "decodedBodySize",
                 "decoded_body_size",
                 "decoded_body_size_bytes",
-                default=0,
-            )
+                default=get_value(
+                    timing,
+                    "decoded_body_size",
+                    "decoded_body_size_bytes",
+                    default=-1,
+                ),
+            ),
+            default=-1,
         )
+
+        transfer = (
+            transfer
+            if transfer >= 0
+            else None
+        )
+
+        encoded = (
+            encoded
+            if encoded >= 0
+            else None
+        )
+
+        decoded = (
+            decoded
+            if decoded >= 0
+            else None
+        )
+
 
         status = safe_int(
             get_value(
@@ -1450,31 +1733,75 @@ class PerformanceAnalyzer:
             )
         )
 
-        page_host = urlsplit(
-            page_url
-        ).hostname
+        # ----------------------------------------------------
+        # THIRD-PARTY CLASSIFICATION
+        # ----------------------------------------------------
 
-        resource_host = urlsplit(
-            resource_url
-        ).hostname
+        explicit_third_party = get_value(
+            resource,
+            "third_party",
+            "is_third_party",
+        )
 
-        third_party = None
+        if isinstance(
+            explicit_third_party,
+            bool,
+        ):
 
-        if page_host and resource_host:
+            third_party = explicit_third_party
 
-            third_party = (
-                page_host.casefold()
-                != resource_host.casefold()
-            )
+        else:
 
-        failed = bool(
+            page_host = urlsplit(
+                page_url
+            ).hostname
+
+            resource_host = urlsplit(
+                resource_url
+            ).hostname
+
+            third_party = None
+
+            if page_host and resource_host:
+
+                third_party = (
+                    page_host.casefold()
+                    != resource_host.casefold()
+                )
+
+        # ----------------------------------------------------
+        # FAILURE CLASSIFICATION
+        # ----------------------------------------------------
+
+        explicit_failed = get_value(
+            resource,
+            "failed",
+            "is_failed",
+        )
+
+        status_state = normalize_text(
             get_value(
                 resource,
-                "failed",
-                "is_failed",
-                default=False,
+                "status_state",
+                default="",
             )
-        )
+        ).casefold()
+
+        if isinstance(
+            explicit_failed,
+            bool,
+        ):
+
+            failed = explicit_failed
+
+        else:
+
+            failed = status_state in {
+                "failed",
+                "observed_failure",
+                "http_error",
+                "network_error",
+            }
 
         if status is not None and status >= 400:
             failed = True
@@ -1484,15 +1811,26 @@ class PerformanceAnalyzer:
             and duration >= self.slow_resource_ms
         )
 
-        large = (
-            transfer > self.large_resource_bytes
-            or encoded > self.large_resource_bytes
-            or decoded > self.large_resource_bytes
+        large = any(
+            value is not None
+            and value > self.large_resource_bytes
+            for value in (
+                transfer,
+                encoded,
+                decoded,
+            )
         )
 
         limitations = []
 
-        if transfer == 0 and encoded == 0 and decoded == 0:
+        if all(
+            value is None or value == 0
+            for value in (
+                transfer,
+                encoded,
+                decoded,
+            )
+        ):
 
             limitations.append(
                 "Resource size may be unavailable, hidden by cache behavior or restricted by browser timing policy."
@@ -1516,9 +1854,9 @@ class PerformanceAnalyzer:
             duration_ms=duration,
             start_time_ms=start,
             response_end_ms=end,
-            transfer_size_bytes=transfer or None,
-            encoded_body_size_bytes=encoded or None,
-            decoded_body_size_bytes=decoded or None,
+            transfer_size_bytes=transfer,
+            encoded_body_size_bytes=encoded,
+            decoded_body_size_bytes=decoded,
             status_code=status,
             mime_type=mime_type or None,
             protocol=protocol or None,
@@ -1987,9 +2325,10 @@ class PerformanceAnalyzer:
             "field": 0,
             "lab": 1,
             "navigation": 2,
-            "browser": 3,
-            "resource": 4,
-            "unknown": 5,
+            "http": 3,
+            "browser": 4,
+            "resource": 5,
+            "unknown": 6,
         }
 
         return min(
@@ -2009,6 +2348,22 @@ class PerformanceAnalyzer:
         page: Any,
     ) -> PagePerformanceResult | None:
         """Analyze the supplied performance data for one page."""
+
+        # ----------------------------------------------------
+        # UNWRAP PAGEDATARESULT
+        # ----------------------------------------------------
+
+        wrapper = page
+
+        page = get_value(
+            wrapper,
+            "page",
+            default=wrapper,
+        )
+
+        # ----------------------------------------------------
+        # PAGE URL
+        # ----------------------------------------------------
 
         raw_url = get_value(
             page,
@@ -2032,10 +2387,55 @@ class PerformanceAnalyzer:
 
             return None
 
+        # ----------------------------------------------------
+        # PAGE ID
+        # ----------------------------------------------------
+
         page_id = get_value(
             page,
             "page_id",
             "id",
+        )
+
+        # ----------------------------------------------------
+        # HTTP OBSERVATIONS
+        # ----------------------------------------------------
+
+        http_observations = get_value(
+            page,
+            "http_observations",
+            default={},
+        )
+
+        if not isinstance(
+            http_observations,
+            Mapping,
+        ):
+            http_observations = {}
+
+        http_ttfb = get_value(
+            page,
+            "ttfb_ms",
+            default=get_value(
+                http_observations,
+                "ttfb_ms",
+                "time_to_first_byte_ms",
+            ),
+        )
+
+        http_total_time = get_value(
+            page,
+            "total_time_ms",
+            default=get_value(
+                http_observations,
+                "total_time_ms",
+                "total_ms",
+            ),
+        )
+
+        http_download_time = get_value(
+            http_observations,
+            "download_ms",
         )
 
         navigation = self._get_navigation_data(
@@ -2048,6 +2448,37 @@ class PerformanceAnalyzer:
                 page_url=page_url,
             )
         )
+
+                # ----------------------------------------------------
+        # HTTP FETCH TIMING CONTEXT
+        # ----------------------------------------------------
+
+        navigation_summary["http_fetch_timing"] = {
+            "available": any(
+                safe_float(value) is not None
+                and safe_float(value) >= 0
+                for value in (
+                    http_ttfb,
+                    http_download_time,
+                    http_total_time,
+                )
+            ),
+            "ttfb_ms": safe_float(
+                http_ttfb
+            ),
+            "download_ms": safe_float(
+                http_download_time
+            ),
+            "total_time_ms": safe_float(
+                http_total_time
+            ),
+            "source": "http_fetch_response",
+            "measurement_type": "http",
+            "limitations": [
+                "HTTP client timing is separate from browser Navigation Timing.",
+                "HTTP fetch duration does not measure DOM rendering or user interaction.",
+            ],
+        }
 
         resources_raw = self._get_resource_data(
             page
@@ -2073,6 +2504,34 @@ class PerformanceAnalyzer:
 
             all_metrics[name].append(
                 metric
+            )
+
+        # ----------------------------------------------------
+        # HTTP FETCH TTFB
+        # ----------------------------------------------------
+
+        parsed_http_ttfb = safe_float(
+            http_ttfb
+        )
+
+        if (
+            parsed_http_ttfb is not None
+            and parsed_http_ttfb >= 0
+        ):
+
+            all_metrics["ttfb"].append(
+                self._make_metric(
+                    "ttfb",
+                    parsed_http_ttfb,
+                    measurement_type="http",
+                    source="http_fetch_response",
+                    confidence="medium",
+                    limitations=[
+                        "Measured by the HTTP crawler rather than browser Navigation Timing.",
+                        "This value must not be presented as CrUX field data.",
+                        "Its measurement conditions may differ from browser-based TTFB.",
+                    ],
+                )
             )
 
         for name, candidates in explicit_metrics.items():
@@ -2112,9 +2571,13 @@ class PerformanceAnalyzer:
                     source="not_collected",
                     limitations=[
                         "No valid observation was supplied.",
+                        "The analyzer did not collect this measurement.",
                         "This metric was not inferred from unrelated timing measurements.",
+                        "Its absence does not establish poor performance.",
                     ],
                 )
+
+                metric.status = "not_collected"
 
             else:
                 metric = selected
@@ -2152,6 +2615,23 @@ class PerformanceAnalyzer:
             if metric_results[name]["value"] is not None
         ]
 
+        core_measurement_types = {
+            metric_results[name]["measurement_type"]
+            for name in core_available
+        }
+
+        core_provenance_consistent = (
+            len(core_available) == len(CORE_WEB_VITALS)
+            and len(core_measurement_types) == 1
+            and next(
+                iter(core_measurement_types),
+                None,
+            ) in {
+                "lab",
+                "field",
+            }
+        )
+
         coverage = {
             "available_metric_count": len(
                 available_metrics
@@ -2167,7 +2647,13 @@ class PerformanceAnalyzer:
             ],
             "core_web_vitals_available": core_available,
             "core_web_vitals_complete": (
-                len(core_available) == len(CORE_WEB_VITALS)
+                core_provenance_consistent
+            ),
+            "core_web_vitals_provenance_consistent": (
+                core_provenance_consistent
+            ),
+            "core_web_vitals_measurement_types": sorted(
+                core_measurement_types
             ),
             "navigation_timing_available": navigation_summary[
                 "available"
@@ -2480,9 +2966,14 @@ class PerformanceAnalyzer:
         )
 
         pages_with_vitals = sum(
-            all(
-                item["metrics"][name]["value"] is not None
-                for name in CORE_WEB_VITALS
+            bool(
+                item.get(
+                    "measurement_coverage",
+                    {},
+                ).get(
+                    "core_web_vitals_complete",
+                    False,
+                )
             )
             for item in page_results
         )
@@ -2531,53 +3022,114 @@ class PerformanceAnalyzer:
                         metric
                     )
 
-            values = [
-                item["value"]
-                for item in observations
-            ]
+            # ------------------------------------------------
+            # GROUP BY MEASUREMENT TYPE
+            # ------------------------------------------------
 
-            types = Counter(
-                item["measurement_type"]
-                for item in observations
+            grouped = defaultdict(list)
+
+            for observation in observations:
+
+                measurement_type = observation.get(
+                    "measurement_type",
+                    "unknown",
+                )
+
+                grouped[measurement_type].append(
+                    observation["value"]
+                )
+
+            # ------------------------------------------------
+            # SEPARATE STATISTICS
+            # ------------------------------------------------
+
+            by_measurement_type = {}
+
+            for measurement_type, values in grouped.items():
+
+                by_measurement_type[measurement_type] = {
+                    "count": len(values),
+                    "average": round(
+                        sum(values) / len(values),
+                        DEFAULT_ROUND_DIGITS,
+                    ),
+                    "minimum": min(values),
+                    "maximum": max(values),
+                    "unit": METRIC_UNITS.get(
+                        metric_name,
+                        "unknown",
+                    ),
+                }
+
+            # ------------------------------------------------
+            # OVERALL STATISTICS
+            # ------------------------------------------------
+
+            measurement_types = set(
+                grouped.keys()
             )
+
+            comparable = (
+                len(measurement_types) <= 1
+            )
+
+            values = [
+                observation["value"]
+                for observation in observations
+            ]
 
             aggregate_metrics[metric_name] = {
                 "available_count": len(values),
                 "unavailable_count": (
                     len(page_results) - len(values)
                 ),
-                "measurement_types": dict(types),
+                "measurement_types": dict(
+                    Counter(
+                        observation.get(
+                            "measurement_type",
+                            "unknown",
+                        )
+                        for observation in observations
+                    )
+                ),
+                "measurement_types_comparable": comparable,
                 "average": (
                     round(
                         sum(values) / len(values),
                         DEFAULT_ROUND_DIGITS,
                     )
-                    if values
+                    if values and comparable
                     else None
                 ),
                 "minimum": (
                     min(values)
-                    if values
+                    if values and comparable
                     else None
                 ),
                 "maximum": (
                     max(values)
-                    if values
+                    if values and comparable
                     else None
                 ),
+                "by_measurement_type": by_measurement_type,
                 "unit": METRIC_UNITS.get(
                     metric_name,
                     "unknown",
                 ),
                 "limitations": [
-                    "Aggregate values may contain different measurement methods; inspect measurement_types before comparing.",
-                    "Averages are descriptive crawl summaries, not population-level field data.",
+                    (
+                        "Statistics are separated by measurement type."
+                    ),
+                    (
+                        "Overall statistics are unavailable when multiple "
+                        "measurement types are present."
+                    ),
+                    (
+                        "Averages are descriptive summaries, not "
+                        "population-level field percentiles."
+                    ),
                 ],
             }
-
-        # ----------------------------------------------------
-        # RESOURCE AGGREGATION
-        # ----------------------------------------------------
 
         resource_types = Counter()
 
