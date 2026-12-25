@@ -472,8 +472,10 @@ class DataManager:
         """
         Clear all records from a dataset.
 
-        Relationships are retained unless explicitly cleared
-        by the caller.
+        Relationships are retained when clearing ordinary datasets.
+
+        When explicitly clearing the reserved relationships dataset,
+        both internal relationship stores are cleared together.
         """
 
         dataset = self._require_dataset(name)
@@ -487,6 +489,11 @@ class DataManager:
             self._identity_indexes[dataset].clear()
 
             self._occurrences[dataset] = 0
+
+            # Keep both relationship stores synchronized.
+            if dataset == RESERVED_RELATIONSHIP_DATASET:
+
+                self._relationships.clear()
 
             self._statistics["records_cleared"] += count
 
@@ -896,11 +903,19 @@ class DataManager:
 
         The internal record ID cannot be changed.
 
-        Updating identity fields is prohibited because it would
-        invalidate stable identity indexes.
+        Reserved relationship records must be managed through
+        relationship-specific operations to prevent inconsistent
+        copies between internal relationship stores.
         """
 
         dataset = self._require_dataset(dataset)
+
+        if dataset == RESERVED_RELATIONSHIP_DATASET:
+            raise InvalidRecordError(
+                "Relationship records cannot be modified through "
+                "update_record(). Use relationship-specific "
+                "operations instead."
+            )
 
         if not isinstance(updates, Mapping):
             raise InvalidRecordError(
@@ -962,10 +977,11 @@ class DataManager:
         """
         Remove a record.
 
-        Relationships are retained by default so data loss
-        cannot happen silently.
+        Relationships are retained by default when removing
+        ordinary records.
 
-        Set remove_relationships=True to remove linked records.
+        Removing a reserved relationship record removes it from
+        both internal relationship stores.
         """
 
         dataset = self._require_dataset(dataset)
@@ -974,6 +990,23 @@ class DataManager:
 
             if record_id not in self._datasets[dataset]:
                 return False
+
+            # Relationship records have two internal representations.
+            # Remove both to prevent inconsistent relationship data.
+            if dataset == RESERVED_RELATIONSHIP_DATASET:
+
+                self._datasets[dataset].pop(record_id)
+
+                self._relationships.pop(
+                    record_id,
+                    None,
+                )
+
+                self._statistics["records_removed"] += 1
+
+                self._touch()
+
+                return True
 
             if remove_relationships:
 
@@ -992,6 +1025,7 @@ class DataManager:
                 ]
 
                 for relationship_id in linked:
+
                     self._relationships.pop(
                         relationship_id,
                         None,

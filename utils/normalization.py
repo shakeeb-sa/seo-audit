@@ -29,6 +29,7 @@ import math
 import re
 import unicodedata
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -78,6 +79,10 @@ FRAGMENT_SAFE_CHARACTERS = (
 
 PERCENT_ESCAPE_PATTERN = re.compile(
     r"%([0-9a-fA-F]{2})"
+)
+
+INVALID_PERCENT_ESCAPE_PATTERN = re.compile(
+    r"%(?![0-9a-fA-F]{2})"
 )
 
 WHITESPACE_PATTERN = re.compile(
@@ -327,19 +332,21 @@ def normalize_value(
 
 
 def normalize_mapping_values(
-    values: dict[str, Any],
+    values: Mapping[str, Any],
     *,
     strip_strings: bool = True,
 ) -> dict[str, Any]:
     """
-    Normalize scalar values in a mapping.
+    Normalize scalar values in any mapping.
 
     Nested dictionaries and collections are preserved unchanged.
+
+    Returns a regular dictionary without modifying the input.
     """
 
-    if not isinstance(values, dict):
+    if not isinstance(values, Mapping):
         raise TypeError(
-            "values must be a dictionary."
+            "values must be a mapping."
         )
 
     return {
@@ -414,6 +421,20 @@ def normalize_host(
 # URL COMPONENT NORMALIZATION
 # ============================================================
 
+def _escape_invalid_percent_signs(
+    value: str,
+) -> str:
+    """
+    Encode literal or malformed percent signs.
+
+    Valid percent escapes such as %20 and %2F remain unchanged.
+    Invalid percent signs are converted to %25.
+    """
+
+    return INVALID_PERCENT_ESCAPE_PATTERN.sub(
+        "%25",
+        value,
+    )
 
 def _normalize_percent_encoding(value: str) -> str:
     """
@@ -489,6 +510,8 @@ def normalize_url_path(
         errors="strict",
     )
 
+    result = _escape_invalid_percent_signs(result)
+
     result = _normalize_percent_encoding(result)
 
     if ensure_leading_slash and not result.startswith("/"):
@@ -555,6 +578,8 @@ def normalize_fragment(
         encoding="utf-8",
         errors="strict",
     )
+
+    result = _escape_invalid_percent_signs(result)
 
     return _normalize_percent_encoding(result)
 
