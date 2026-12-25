@@ -100,6 +100,15 @@ AUTH_RESTRICTED_CODES = {
     403,
 }
 
+RATE_LIMITED_HTTP_CODES = {
+    429,
+}
+
+TEMPORARY_HTTP_CODES = {
+    408,
+    425,
+}
+
 NOINDEX_TOKENS = {
     "noindex",
 }
@@ -703,6 +712,102 @@ def parse_directive_tokens(
 
     return directives
 
+
+def parse_extracted_robots_directives(
+    technical_data: Any,
+) -> list[RobotsDirective]:
+    """
+    Parse structured robots directives produced by
+    extraction/technical.py.
+
+    Supports TechnicalPageData.to_dict() output.
+
+    Generic robots directives apply to all crawlers.
+    Bot-specific directives retain their user-agent.
+    """
+
+    if not isinstance(technical_data, Mapping):
+
+        return []
+
+    raw_directives = technical_data.get(
+        "all_robots_directives",
+        [],
+    )
+
+    if not isinstance(raw_directives, (list, tuple)):
+
+        return []
+
+    output = []
+
+    for item in raw_directives:
+
+        if not isinstance(item, Mapping):
+
+            continue
+
+        source = normalize_text(
+            item.get("source", "meta_robots")
+        ).lower()
+
+        if source in {
+            "source",
+            "source_html",
+            "rendered",
+            "rendered_html",
+        }:
+
+            source = "meta_robots"
+
+        elif source not in {
+            "meta_robots",
+            "bot_meta_robots",
+            "x_robots_tag",
+        }:
+
+            source = "meta_robots"
+
+        user_agent = normalize_bot_name(
+            item.get("user_agent")
+        )
+
+        if user_agent in {
+            "",
+            "*",
+            "robots",
+        }:
+
+            user_agent = None
+
+        tokens = (
+            item.get("effective_tokens")
+            or item.get("directives")
+            or item.get("raw_value")
+            or ""
+        )
+
+        if isinstance(tokens, (list, tuple, set)):
+
+            raw_value = ", ".join(
+                str(token)
+                for token in tokens
+                if token is not None
+            )
+
+        else:
+
+            raw_value = str(tokens)
+
+        output.extend(
+            parse_directive_tokens(
+                raw_value,
+                source=source,
+                user_agent=user_agent,
+            )
+        )
+
+    return output
 
 def parse_meta_robots(
     meta_robots: Any,
@@ -1329,12 +1434,40 @@ class IndexabilityAnalyzer:
             "url",
         )
 
+        # ----------------------------------------------------
+        # CANONICAL PAGE OBSERVATIONS
+        # ----------------------------------------------------
+
+        http_observations = self._get(
+            page,
+            "http_observations",
+            default={},
+        )
+
+        extraction_results = self._get(
+            page,
+            "extraction_results",
+            default={},
+        )
+
+        if not isinstance(http_observations, Mapping):
+
+            http_observations = {}
+
+        if not isinstance(extraction_results, Mapping):
+
+            extraction_results = {}
+
         status_code = safe_int(
             self._get(
                 page,
                 "status_code",
                 "http_status",
                 "response_status",
+                default=self._get(
+                    http_observations,
+                    "status_code",
+                ),
             )
         )
 
@@ -1342,13 +1475,24 @@ class IndexabilityAnalyzer:
             page,
             "response_headers",
             "headers",
-            default={},
         )
+
+        if headers is None:
+
+            headers = self._get(
+                http_observations,
+                "headers",
+                default={},
+            )
 
         content_type = self._get(
             page,
             "content_type",
             "mime_type",
+            default=self._get(
+                http_observations,
+                "content_type",
+            ),
         )
 
         meta_value = self._get(
@@ -1367,6 +1511,106 @@ class IndexabilityAnalyzer:
         )
 
         # ----------------------------------------------------
+        # TECHNICAL EXTRACTION RESULTS
+        # ----------------------------------------------------
+
+        technical_results = []
+
+        direct_technical = extraction_results.get(
+            "technical"
+        )
+
+        if isinstance(direct_technical, Mapping):
+
+            technical_results.append(
+                direct_technical
+            )
+
+        for source_name in (
+            "source",
+            "rendered",
+        ):
+
+            source_results = extraction_results.get(
+                source_name,
+                {},
+            )
+
+            if not isinstance(source_results, Mapping):
+
+                continue
+
+            technical_result = source_results.get(
+                "technical"
+            )
+
+            if isinstance(technical_result, Mapping):
+
+                technical_results.append(
+                    technical_result
+                )
+
+        # Remove duplicate technical objects while preserving order.
+        technical_results = list({
+            id(item): item
+            for item in technical_results
+        }.values())
+
+        # Recover robots permission from technical extraction
+        # when it was not supplied directly.
+        if robots_result is None:
+
+            for technical_result in technical_results:
+
+                candidate = technical_result.get(
+                    "robots_permission"
+                )
+
+                if candidate is not None:
+
+                    robots_result = candidate
+
+                    break
+
+        source_available = self._get(
+            page,
+            "source_html_available",
+            default=None,
+        )
+
+        rendered_available = self._get(
+            page,
+            "rendered_dom_available",
+            default=None,
+        )
+
+        extraction_status = normalize_text(
+            self._get(
+                page,
+                "extraction_status",
+                default="",
+            )
+        ).lower()
+
+        final_url = self._get(
+            page,
+            "final_url",
+        )
+
+        redirect_location = self._get(
+            page,
+            "redirect_location",
+            default=self._get(
+                http_observations,
+                "redirect_location",
+            ),
+        )
+
+        # ----------------------------------------------------
+        # PARSE DIRECTIVES
+        # ----------------------------------------------------
+
+        # ----------------------------------------------------
         # PARSE DIRECTIVES
         # ----------------------------------------------------
 
@@ -1382,8 +1626,27 @@ class IndexabilityAnalyzer:
             headers
         )
 
+        # ----------------------------------------------------
+        # PARSE NESTED TECHNICAL EXTRACTION DIRECTIVES
+        # ----------------------------------------------------
+
+        technical_directives = []
+
+        for technical_result in technical_results:
+
+            technical_directives.extend(
+                parse_extracted_robots_directives(
+                    technical_result
+                )
+            )
+
+        # ----------------------------------------------------
+        # COMBINE ALL DIRECTIVE SOURCES
+        # ----------------------------------------------------
+
         all_directives = (
             meta_directives
+            + technical_directives
             + http_directives
         )
 
@@ -1392,6 +1655,19 @@ class IndexabilityAnalyzer:
             all_directives.extend(
                 values
             )
+
+        # ----------------------------------------------------
+        # SELECT DIRECTIVES APPLICABLE TO THIS USER AGENT
+        # ----------------------------------------------------
+
+        applicable_directives = select_applicable_directives(
+            all_directives,
+            user_agent=configured_agent,
+        )
+
+        directive_result = interpret_directives(
+            applicable_directives
+        )
 
         applicable_directives = select_applicable_directives(
             all_directives,
@@ -1433,39 +1709,7 @@ class IndexabilityAnalyzer:
             )
         )
 
-        # ----------------------------------------------------
-        # PAGE STATE
-        # ----------------------------------------------------
 
-        extraction_status = normalize_text(
-            self._get(
-                page,
-                "extraction_status",
-                default="",
-            )
-        ).lower()
-
-        source_available = self._get(
-            page,
-            "source_html_available",
-            default=None,
-        )
-
-        rendered_available = self._get(
-            page,
-            "rendered_dom_available",
-            default=None,
-        )
-
-        final_url = self._get(
-            page,
-            "final_url",
-        )
-
-        redirect_location = self._get(
-            page,
-            "redirect_location",
-        )
 
         # ----------------------------------------------------
         # EVIDENCE AND EXPLANATIONS
@@ -1545,10 +1789,46 @@ class IndexabilityAnalyzer:
             is_indexable = None
 
             reasons.append(
-                f"HTTP {status_code} indicates restricted access."
+                f"HTTP {status_code} indicates restricted access. "
+                "The page's indexability cannot be confirmed."
             )
 
             is_blocked = True
+
+        # ----------------------------------------------------
+        # CASE 4: HTTP RATE LIMITING
+        # ----------------------------------------------------
+
+        elif status_code in RATE_LIMITED_HTTP_CODES:
+
+            status = "blocked"
+
+            is_indexable = None
+
+            is_blocked = True
+
+            reasons.append(
+                "HTTP 429 indicates that the server is "
+                "rate-limiting requests. This is a crawler "
+                "access restriction, not proof that the URL "
+                "is non-indexable."
+            )
+
+        # ----------------------------------------------------
+        # CASE 5: TEMPORARY CLIENT CONDITIONS
+        # ----------------------------------------------------
+
+        elif status_code in TEMPORARY_HTTP_CODES:
+
+            status = "unknown"
+
+            is_indexable = None
+
+            reasons.append(
+                f"HTTP {status_code} represents a temporary "
+                "request condition. Indexability cannot be "
+                "established from this response."
+            )
 
         # ----------------------------------------------------
         # CASE 4: ROBOTS.TXT DISALLOW
@@ -1662,18 +1942,19 @@ class IndexabilityAnalyzer:
             )
 
         # ----------------------------------------------------
-        # CASE 9: OTHER CLIENT ERRORS
+        # OTHER CLIENT ERRORS
         # ----------------------------------------------------
 
         elif 400 <= status_code <= 499:
 
-            status = "non_indexable"
+            status = "unknown"
 
-            is_indexable = False
+            is_indexable = None
 
             reasons.append(
-                f"HTTP {status_code} is an unsuccessful "
-                "client response."
+                f"HTTP {status_code} is a client error. "
+                "The available response does not establish "
+                "that the URL is permanently non-indexable."
             )
 
         # ----------------------------------------------------
@@ -1723,8 +2004,8 @@ class IndexabilityAnalyzer:
                 )
 
             elif (
-                source_available is False
-                and rendered_available is False
+                source_available is not True
+                and rendered_available is not True
             ):
 
                 status = "unknown"
@@ -1733,7 +2014,15 @@ class IndexabilityAnalyzer:
 
                 reasons.append(
                     "Neither source HTML nor rendered DOM "
-                    "is available for directive verification."
+                    "has been confirmed available. "
+                    "The absence of a noindex directive "
+                    "cannot be established."
+                )
+
+                warnings.append(
+                    "Indexability was not confirmed because "
+                    "HTML extraction availability is unknown "
+                    "or unavailable."
                 )
 
             else:
@@ -2313,6 +2602,7 @@ __all__ = [
     "parse_meta_robots",
     "parse_bot_specific_meta",
     "parse_x_robots_tag",
+    "parse_extracted_robots_directives",
     "select_applicable_directives",
     "normalize_robots_decision",
     "interpret_directives",

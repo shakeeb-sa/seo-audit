@@ -52,7 +52,7 @@ LOGGER = logging.getLogger(__name__)
 # CONSTANTS
 # ============================================================
 
-CANONICAL_SCHEMA_VERSION = "1.0"
+CANONICAL_SCHEMA_VERSION = "1.1"
 
 VALID_CANONICAL_STATUSES = {
     "valid",
@@ -75,11 +75,20 @@ REDIRECT_STATUS_CODES = {
 
 ERROR_STATUS_CODES = {
     400,
-    401,
-    403,
     404,
     410,
     451,
+}
+
+BLOCKED_TARGET_STATUS_CODES = {
+    401,
+    403,
+    429,
+}
+
+TEMPORARY_TARGET_STATUS_CODES = {
+    408,
+    425,
 }
 
 SERVER_ERROR_RANGE = range(500, 600)
@@ -686,14 +695,10 @@ def extract_html_canonicals(
     """
     Normalize HTML canonical extraction records.
 
-    Supports:
-        "https://example.com/page/"
+    Supports raw HTML extractor records, TechnicalPageData
+    dictionaries, ordinary mappings and simple URL values.
 
-        ["https://example.com/page/"]
-
-        [{"href": "https://example.com/page/"}]
-
-        [{"rel": "canonical", "href": "..."}]
+    Preserves every canonical occurrence.
     """
 
     if value is None:
@@ -711,25 +716,81 @@ def extract_html_canonicals(
 
     if isinstance(value, Mapping):
 
-        if "href" in value or "canonical_url" in value:
+        # Support TechnicalPageData canonical records.
+        raw_href = value.get(
+            "raw_href",
+            value.get(
+                "href",
+                value.get(
+                    "canonical_url",
+                    value.get("resolved_href"),
+                ),
+            ),
+        )
+
+        if any(
+            key in value
+            for key in (
+                "raw_href",
+                "href",
+                "canonical_url",
+                "resolved_href",
+            )
+        ):
+
+            rel_value = value.get(
+                "rel",
+                ["canonical"],
+            )
+
+            if isinstance(rel_value, str):
+
+                rel_tokens = [
+                    item.lower()
+                    for item in re.split(
+                        r"\s+",
+                        rel_value.strip(),
+                    )
+                    if item
+                ]
+
+            elif isinstance(rel_value, (list, tuple, set)):
+
+                rel_tokens = [
+                    normalize_text(item).lower()
+                    for item in rel_value
+                    if normalize_text(item)
+                ]
+
+            else:
+
+                rel_tokens = []
+
+            if "canonical" not in rel_tokens:
+                return []
 
             return [
                 {
                     **dict(value),
+                    "href": raw_href,
                     "source": value.get(
                         "source",
                         "html",
                     ),
+                    "rel": rel_tokens,
                 }
             ]
-
-        # Support convenience records such as:
-        # {"canonical": "https://example.com/"}
 
         if "canonical" in value:
 
             return extract_html_canonicals(
                 value["canonical"]
+            )
+
+        if "canonical_declarations" in value:
+
+            return extract_html_canonicals(
+                value["canonical_declarations"]
             )
 
         return []
@@ -742,27 +803,8 @@ def extract_html_canonicals(
 
             if isinstance(item, Mapping):
 
-                rel = normalize_text(
-                    item.get(
-                        "rel",
-                        "canonical",
-                    )
-                ).lower()
-
-                if (
-                    "canonical"
-                    not in rel.split()
-                ):
-                    continue
-
-                declarations.append(
-                    {
-                        **dict(item),
-                        "source": item.get(
-                            "source",
-                            "html",
-                        ),
-                    }
+                declarations.extend(
+                    extract_html_canonicals(item)
                 )
 
             elif item is not None:
@@ -784,10 +826,37 @@ def collect_canonical_declarations(
     page: Any,
 ) -> list[dict[str, Any]]:
     """
-    Collect HTML and HTTP canonical declarations.
+    Collect canonical declarations from direct page fields,
+    source/rendered technical extraction and HTTP headers.
 
-    Original occurrence order within each source is preserved.
+    Preserve individual HTML occurrences and HTTP declarations.
     """
+
+    if page is None:
+        return []
+
+    wrapper = page
+
+    if (
+        isinstance(page, Mapping)
+        and isinstance(page.get("page"), Mapping)
+    ):
+
+        page = dict(page["page"])
+
+        wrapper_results = wrapper.get(
+            "extraction_results"
+        )
+
+        if isinstance(wrapper_results, Mapping):
+
+            page["extraction_results"] = wrapper_results
+
+    declarations = []
+
+    # --------------------------------------------------------
+    # DIRECT PAGE DECLARATIONS
+    # --------------------------------------------------------
 
     html_value = get_value(
         page,
@@ -798,22 +867,150 @@ def collect_canonical_declarations(
         default=None,
     )
 
-    declarations = extract_html_canonicals(
-        html_value
+    declarations.extend(
+        extract_html_canonicals(
+            html_value
+        )
     )
 
-    headers = get_value(
+    # --------------------------------------------------------
+    # NESTED TECHNICAL EXTRACTION
+    # --------------------------------------------------------
+
+    extraction_results = get_value(
         page,
-        "response_headers",
-        "headers",
+        "extraction_results",
         default={},
     )
 
-    declarations.extend(
-        extract_http_canonicals(
-            headers
+    if not isinstance(extraction_results, Mapping):
+
+        extraction_results = {}
+
+    http_declarations_added = False
+
+    for representation in (
+        "source",
+        "rendered",
+    ):
+
+        representation_results = extraction_results.get(
+            representation,
+            {},
         )
+
+        if not isinstance(representation_results, Mapping):
+
+            continue
+
+        technical = representation_results.get(
+            "technical"
+        )
+
+        if not isinstance(technical, Mapping):
+
+            continue
+
+        # Each representation contributes only its own
+        # HTML canonical occurrences.
+
+        html_key = (
+            "source_html"
+            if representation == "source"
+            else "rendered_html"
+        )
+
+        html_signals = technical.get(
+            html_key,
+            {},
+        )
+
+        if isinstance(html_signals, Mapping):
+
+            declarations.extend(
+                extract_html_canonicals(
+                    html_signals.get(
+                        "canonical_declarations",
+                        [],
+                    )
+                )
+            )
+
+        # TechnicalPageData.canonical_declarations contains
+        # both HTML and HTTP declarations. Add only the HTTP
+        # declarations here to avoid duplicating HTML records.
+
+        if not http_declarations_added:
+
+            technical_declarations = technical.get(
+                "canonical_declarations",
+                [],
+            )
+
+            for item in technical_declarations:
+
+                if not isinstance(item, Mapping):
+                    continue
+
+                source = normalize_text(
+                    item.get("source", "")
+                ).lower()
+
+                if source not in {
+                    "http_link_header",
+                    "http_header",
+                }:
+                    continue
+
+                declarations.extend(
+                    extract_html_canonicals(item)
+                )
+
+            http_declarations_added = True
+
+    # --------------------------------------------------------
+    # HTTP HEADER FALLBACK
+    # --------------------------------------------------------
+
+    # Use direct response observations only when the technical
+    # extractor did not already supply HTTP canonical records.
+
+    has_http_declarations = any(
+        item.get("source") in {
+            "http_link_header",
+            "http_header",
+        }
+        for item in declarations
     )
+
+    if not has_http_declarations:
+
+        headers = get_value(
+            page,
+            "response_headers",
+            "headers",
+            default=None,
+        )
+
+        if headers is None:
+
+            http_observations = get_value(
+                page,
+                "http_observations",
+                default={},
+            )
+
+            headers = get_value(
+                http_observations,
+                "headers",
+                default={},
+            )
+
+        declarations.extend(
+            extract_http_canonicals(
+                headers
+            )
+        )
 
     return declarations
 
@@ -946,6 +1143,8 @@ class CanonicalSummary:
 
     pages_without_canonical: int
 
+    pages_with_unknown_canonical_evidence: int
+
     pages_with_multiple_canonicals: int
 
     pages_with_empty_canonical: int
@@ -1055,6 +1254,34 @@ class CanonicalAnalyzer:
                 reason="No page data was supplied.",
             )
 
+        # ----------------------------------------------------
+        # UNWRAP PAGEDATARESULT
+        # ----------------------------------------------------
+
+        if (
+            isinstance(page, Mapping)
+            and isinstance(page.get("page"), Mapping)
+        ):
+
+            wrapper = page
+
+            page = dict(
+                wrapper["page"]
+            )
+
+            wrapper_extraction_results = wrapper.get(
+                "extraction_results"
+            )
+
+            if isinstance(
+                wrapper_extraction_results,
+                Mapping,
+            ):
+
+                page["extraction_results"] = (
+                    wrapper_extraction_results
+                )
+
         page_id = get_value(
             page,
             "page_id",
@@ -1106,14 +1333,86 @@ class CanonicalAnalyzer:
             )
 
         # ----------------------------------------------------
-        # COLLECT DECLARATIONS
+        # CANONICAL OBSERVATION AVAILABILITY
         # ----------------------------------------------------
 
-        raw_declarations = (
-            collect_canonical_declarations(
-                page
-            )
+        html_observed = (
+            get_value(
+                page,
+                "source_html_available",
+                default=False,
+            ) is True
+            or
+            get_value(
+                page,
+                "rendered_dom_available",
+                default=False,
+            ) is True
         )
+
+        extraction_results = get_value(
+            page,
+            "extraction_results",
+            default={},
+        )
+
+        if isinstance(extraction_results, Mapping):
+
+            for representation in (
+                "source",
+                "rendered",
+            ):
+
+                representation_results = (
+                    extraction_results.get(
+                        representation,
+                        {},
+                    )
+                )
+
+                if not isinstance(
+                    representation_results,
+                    Mapping,
+                ):
+                    continue
+
+                technical = representation_results.get(
+                    "technical",
+                    {},
+                )
+
+                if not isinstance(technical, Mapping):
+                    continue
+
+                html_key = (
+                    "source_html"
+                    if representation == "source"
+                    else "rendered_html"
+                )
+
+                html_signals = technical.get(
+                    html_key,
+                    {},
+                )
+
+                if (
+                    isinstance(html_signals, Mapping)
+                    and html_signals.get("html_available") is True
+                ):
+
+                    html_observed = True
+
+        # ----------------------------------------------------
+        # COLLECT CANONICAL DECLARATIONS
+        # ----------------------------------------------------
+
+        raw_declarations = collect_canonical_declarations(
+            page
+        )
+
+        # ----------------------------------------------------
+        # INITIALIZE ANALYSIS RESULTS
+        # ----------------------------------------------------
 
         declarations = []
 
@@ -1127,16 +1426,26 @@ class CanonicalAnalyzer:
 
         malformed_count = 0
 
+        # ----------------------------------------------------
+        # NORMALIZE CANONICAL DECLARATIONS
+        # ----------------------------------------------------
+
         for index, raw in enumerate(
             raw_declarations,
             start=1,
         ):
 
             raw_href = raw.get(
-                "href",
+                "raw_href",
                 raw.get(
-                    "canonical_url",
-                    "",
+                    "href",
+                    raw.get(
+                        "canonical_url",
+                        raw.get(
+                            "resolved_href",
+                            "",
+                        ),
+                    ),
                 ),
             )
 
@@ -1233,16 +1542,35 @@ class CanonicalAnalyzer:
             )
 
         # ----------------------------------------------------
-        # MISSING CANONICAL
+        # MISSING OR UNVERIFIED CANONICAL
         # ----------------------------------------------------
 
         if not declarations:
 
-            findings.append(
-                "No canonical declaration was found."
-            )
+            if html_observed:
 
-            canonical_status = "missing"
+                canonical_status = "missing"
+
+                findings.append(
+                    "No canonical declaration was found "
+                    "in the inspected HTML."
+                )
+
+            else:
+
+                canonical_status = "unknown"
+
+                warnings.append(
+                    "Canonical status could not be verified "
+                    "because source HTML and rendered DOM "
+                    "were not confirmed available."
+                )
+
+                findings.append(
+                    "No canonical declaration was observed, "
+                    "but extraction evidence is unavailable. "
+                    "This is not a confirmed missing canonical."
+                )
 
         else:
 
@@ -1312,7 +1640,11 @@ class CanonicalAnalyzer:
 
         if not declarations:
 
-            canonical_status = "missing"
+            canonical_status = (
+                "missing"
+                if html_observed
+                else "unknown"
+            )
 
         elif empty_count and len(declarations) == empty_count:
 
@@ -1389,51 +1721,51 @@ class CanonicalAnalyzer:
         # SITEMAP AND INTERNAL LINKS
         # ----------------------------------------------------
 
+        sitemap_available = (
+            sitemap_urls is not None
+        )
+
+        if sitemap_urls is None:
+
+            page_sitemap_urls = get_value(
+                page,
+                "sitemap_urls",
+                default=None,
+            )
+
+            if page_sitemap_urls is not None:
+
+                sitemap_urls = page_sitemap_urls
+
+                sitemap_available = True
+
         sitemap_set = self._normalize_url_set(
             sitemap_urls or []
         )
 
-        internal_link_set = (
-            self._extract_internal_link_set(
-                internal_links
-            )
+        internal_links_available = (
+            internal_links is not None
         )
 
-        if (
-            sitemap_urls is None
-            and get_value(
-                page,
-                "sitemap_urls",
-                default=None,
-            ) is not None
-        ):
+        if internal_links is None:
 
-            sitemap_set = self._normalize_url_set(
-                get_value(
-                    page,
-                    "sitemap_urls",
-                    default=[],
-                )
-            )
-
-        if (
-            internal_links is None
-            and get_value(
+            page_internal_links = get_value(
                 page,
                 "internal_links",
                 default=None,
-            ) is not None
-        ):
-
-            internal_link_set = (
-                self._extract_internal_link_set(
-                    get_value(
-                        page,
-                        "internal_links",
-                        default=[],
-                    )
-                )
             )
+
+            if page_internal_links is not None:
+
+                internal_links = page_internal_links
+
+                internal_links_available = True
+
+        internal_link_set = (
+            self._extract_internal_link_set(
+                internal_links or []
+            )
+        )
 
         # ----------------------------------------------------
         # TARGET PAGE LOOKUP
@@ -1466,6 +1798,8 @@ class CanonicalAnalyzer:
                 target_index=target_index,
                 sitemap_set=sitemap_set,
                 internal_link_set=internal_link_set,
+                sitemap_available=sitemap_available,
+                internal_links_available=internal_links_available,
             )
 
             target_evidence.append(
@@ -1626,13 +1960,43 @@ class CanonicalAnalyzer:
         Supports:
         - {url: page_record}
         - [page_record, page_record]
+        - PageDataResult dictionaries
         """
 
         result = {}
 
+        def unwrap_page(page):
+
+            if (
+                isinstance(page, Mapping)
+                and isinstance(page.get("page"), Mapping)
+            ):
+
+                wrapper = page
+
+                page = dict(
+                    wrapper["page"]
+                )
+
+                wrapper_results = wrapper.get(
+                    "extraction_results"
+                )
+
+                if isinstance(wrapper_results, Mapping):
+
+                    page["extraction_results"] = (
+                        wrapper_results
+                    )
+
+            return page
+
         if isinstance(target_pages, Mapping):
 
-            for key, page in target_pages.items():
+            for key, original_page in target_pages.items():
+
+                page = unwrap_page(
+                    original_page
+                )
 
                 candidate = get_value(
                     page,
@@ -1656,7 +2020,11 @@ class CanonicalAnalyzer:
 
         if isinstance(target_pages, Iterable):
 
-            for page in target_pages:
+            for original_page in target_pages:
+
+                page = unwrap_page(
+                    original_page
+                )
 
                 candidate = get_value(
                     page,
@@ -1689,6 +2057,8 @@ class CanonicalAnalyzer:
         target_index: Mapping[str, Any],
         sitemap_set: set[str],
         internal_link_set: set[str],
+        sitemap_available: bool = False,
+        internal_links_available: bool = False,
     ) -> CanonicalTargetEvidence:
         """
         Evaluate a canonical destination using existing crawl data.
@@ -1698,6 +2068,27 @@ class CanonicalAnalyzer:
 
         findings = []
 
+        # Support PageDataResult-wrapped target records.
+        if (
+            isinstance(target_page, Mapping)
+            and isinstance(target_page.get("page"), Mapping)
+        ):
+
+            wrapper = target_page
+
+            target_page = dict(
+                wrapper["page"]
+            )
+
+            wrapper_results = wrapper.get(
+                "extraction_results"
+            )
+
+            if isinstance(wrapper_results, Mapping):
+
+                target_page["extraction_results"] = (
+                    wrapper_results
+                )
         target_found = (
             target_page is not None
         )
@@ -1718,12 +2109,26 @@ class CanonicalAnalyzer:
 
         if target_found:
 
+            target_http = get_value(
+                target_page,
+                "http_observations",
+                default={},
+            )
+
+            if not isinstance(target_http, Mapping):
+
+                target_http = {}
+
             status_code = safe_int(
                 get_value(
                     target_page,
                     "status_code",
                     "http_status",
                     "response_status",
+                    default=get_value(
+                        target_http,
+                        "status_code",
+                    ),
                 )
             )
 
@@ -1761,9 +2166,30 @@ class CanonicalAnalyzer:
 
                     reachable = None
 
-                else:
+                elif status_code in BLOCKED_TARGET_STATUS_CODES:
+
+                    reachable = None
+
+                    is_blocked = True
+
+                elif status_code in TEMPORARY_TARGET_STATUS_CODES:
+
+                    reachable = None
+
+                elif status_code in {
+                    404,
+                    410,
+                }:
 
                     reachable = False
+
+                elif status_code in SERVER_ERROR_RANGE:
+
+                    reachable = None
+
+                else:
+
+                    reachable = None
 
             target_canonicals = (
                 collect_canonical_declarations(
@@ -1825,19 +2251,54 @@ class CanonicalAnalyzer:
                         f"Canonical target redirects to {final_url}."
                     )
 
+                else:
+
+                    findings.append(
+                        "The redirect destination was not observed."
+                    )
+
+            elif status_code in BLOCKED_TARGET_STATUS_CODES:
+
+                findings.append(
+                    f"Canonical target access is restricted "
+                    f"or rate-limited (HTTP {status_code}). "
+                    "Its actual availability and indexability "
+                    "cannot be confirmed."
+                )
+
+            elif status_code in {
+                404,
+                410,
+            }:
+
+                findings.append(
+                    f"Canonical target returns HTTP {status_code}. "
+                    "The destination is not available at the "
+                    "observed URL."
+                )
+
+            elif status_code in TEMPORARY_TARGET_STATUS_CODES:
+
+                findings.append(
+                    f"Canonical target returned temporary "
+                    f"HTTP status {status_code}. "
+                    "Reachability remains unverified."
+                )
+
+            elif status_code in SERVER_ERROR_RANGE:
+
+                findings.append(
+                    f"Canonical target returned server error "
+                    f"HTTP {status_code}. "
+                    "A permanent destination failure cannot "
+                    "be established."
+                )
+
             elif status_code in ERROR_STATUS_CODES:
 
                 findings.append(
-                    f"Canonical target returns error status HTTP {status_code}."
-                )
-
-            elif (
-                status_code is not None
-                and status_code in SERVER_ERROR_RANGE
-            ):
-
-                findings.append(
-                    f"Canonical target returns server error HTTP {status_code}."
+                    f"Canonical target returned HTTP {status_code}. "
+                    "The destination requires further verification."
                 )
 
             elif status_code is None:
@@ -1920,7 +2381,7 @@ class CanonicalAnalyzer:
 
         target_in_sitemap = (
             target_url in sitemap_set
-            if sitemap_set
+            if sitemap_available
             else None
         )
 
@@ -1937,7 +2398,7 @@ class CanonicalAnalyzer:
 
         target_linked = (
             target_url in internal_link_set
-            if internal_link_set
+            if internal_links_available
             else None
         )
 
@@ -2385,6 +2846,7 @@ def summarize_canonicals(
         "total_pages": 0,
         "pages_with_canonical": 0,
         "pages_without_canonical": 0,
+        "pages_with_unknown_canonical_evidence": 0,
         "pages_with_multiple_canonicals": 0,
         "pages_with_empty_canonical": 0,
         "pages_with_malformed_canonical": 0,
@@ -2415,18 +2877,33 @@ def summarize_canonicals(
 
         counts["total_pages"] += 1
 
-        canonical_count = data.get(
-            "canonical_count",
-            0,
-        )
+        canonical_count = safe_int(
+            data.get(
+                "canonical_count",
+                0,
+            )
+        ) or 0
 
-        if canonical_count:
+        canonical_status = normalize_text(
+            data.get(
+                "canonical_status",
+                "unknown",
+            )
+        ).lower()
+
+        if canonical_count > 0:
 
             counts["pages_with_canonical"] += 1
 
-        else:
+        elif canonical_status == "missing":
 
             counts["pages_without_canonical"] += 1
+
+        elif canonical_status == "unknown":
+
+            counts[
+                "pages_with_unknown_canonical_evidence"
+            ] += 1
 
         declarations = data.get(
             "declarations",
@@ -2443,7 +2920,9 @@ def summarize_canonicals(
             if not isinstance(declaration, Mapping):
                 continue
 
-            if not declaration.get("raw_href", "").strip():
+            if not normalize_text(
+                declaration.get("raw_href")
+            ):
 
                 statuses["empty"] = True
 
@@ -2503,7 +2982,17 @@ def summarize_canonicals(
                     "pages_with_redirecting_targets"
                 ] += 1
 
-            if target.get("target_status_code") in ERROR_STATUS_CODES:
+            target_status_code = safe_int(
+                target.get("target_status_code")
+            )
+
+            if (
+                target_status_code in ERROR_STATUS_CODES
+                or (
+                    target_status_code is not None
+                    and target_status_code in SERVER_ERROR_RANGE
+                )
+            ):
 
                 counts[
                     "pages_with_error_targets"

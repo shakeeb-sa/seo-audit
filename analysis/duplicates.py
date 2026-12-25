@@ -1050,6 +1050,8 @@ class DuplicateAnalyzer:
 
         page_list = list(pages)
 
+        total_input_pages = len(page_list)
+
         records = [
             extract_page_identity(
                 page,
@@ -1061,30 +1063,45 @@ class DuplicateAnalyzer:
             )
         ]
 
-        # Duplicate IDs would make relationships ambiguous.
+        # ----------------------------------------------------
+        # VALIDATE PAGE ID UNIQUENESS
+        # ----------------------------------------------------
 
         seen_ids = set()
 
+        unique_records = []
+
         for record in records:
 
-            if record["page_id"] in seen_ids:
+            page_id = record["page_id"]
+
+            if page_id in seen_ids:
 
                 diagnostics.append(
                     {
                         "stage": "page_normalization",
-                        "severity": "warning",
-                        "page_id": record["page_id"],
+                        "severity": "error",
+                        "page_id": page_id,
                         "message": (
                             "Duplicate page ID encountered. "
-                            "The record was retained, but group "
-                            "relationships may be ambiguous."
+                            "This record was excluded from duplicate "
+                            "analysis because its relationships "
+                            "cannot be identified unambiguously."
                         ),
                     }
                 )
 
+                continue
+
             seen_ids.add(
-                record["page_id"]
+                page_id
             )
+
+            unique_records.append(
+                record
+            )
+
+        records = unique_records
 
         # ----------------------------------------------------
         # 1. URL DUPLICATES
@@ -1183,7 +1200,7 @@ class DuplicateAnalyzer:
         )
 
         return DuplicateResult(
-            total_pages=len(records),
+            total_pages=total_input_pages,
             duplicate_groups=groups,
             comparisons=comparisons,
             page_statistics=page_statistics,
@@ -1237,13 +1254,23 @@ class DuplicateAnalyzer:
             if not url:
                 continue
 
-            keys = url_comparison_keys(
-                url
+            standard, standard_error = (
+                normalize_duplicate_url(
+                    url
+                )
             )
 
-            standard = keys["standard"]
-
-            tracking_aware = keys["tracking_aware"]
+            tracking_aware, tracking_error = (
+                normalize_duplicate_url(
+                    url,
+                    remove_tracking=(
+                        self.remove_tracking_parameters
+                    ),
+                    sort_query_parameters=(
+                        self.sort_query_parameters
+                    ),
+                )
+            )
 
             if standard:
 
@@ -1422,47 +1449,54 @@ class DuplicateAnalyzer:
 
             truncated = False
 
+            normalized_content = ""
+
             if content is not None:
 
-                computed_hash, truncated = (
-                    content_fingerprint(
+                normalized_content, truncated = (
+                    normalize_content(
                         content,
                         max_chars=self.max_content_chars,
                     )
                 )
 
-            if existing_hash:
+                if normalized_content and not truncated:
 
-                # Existing hashes are trusted as source evidence.
-                # We do not assume that an arbitrary hash was
-                # calculated using the same normalization.
-                #
-                # If content is available, the locally computed
-                # fingerprint is preferred for consistent comparison.
+                    computed_hash = stable_hash(
+                        normalized_content
+                    )
+
+            # ------------------------------------------------
+            # TRUST ONLY COMPLETE CONTENT FINGERPRINTS
+            # ------------------------------------------------
+
+            if content is not None and not truncated:
 
                 fingerprint = (
-                    computed_hash
-                    or str(existing_hash)
+                    f"normalized:{computed_hash}"
+                    if computed_hash
+                    else None
+                )
+
+            elif existing_hash:
+
+                # The extracted main_content_hash represents
+                # the complete main-content extraction.
+                # It can be used when the actual content exceeds
+                # the local comparison character limit.
+
+                fingerprint = (
+                    f"source:{existing_hash}"
                 )
 
             else:
 
-                fingerprint = computed_hash
+                # A truncated prefix is not sufficient evidence
+                # for an exact duplicate.
+                fingerprint = None
 
             if content is None and not existing_hash:
                 continue
-
-            if not fingerprint:
-                continue
-
-            normalized_content = ""
-
-            if content is not None:
-
-                normalized_content, _ = normalize_content(
-                    content,
-                    max_chars=self.max_content_chars,
-                )
 
             word_count = (
                 record["word_count"]
@@ -1495,15 +1529,21 @@ class DuplicateAnalyzer:
                 "effective_word_count": word_count,
             }
 
+            # Keep eligible content for near-duplicate processing,
+            # even when exact comparison is not possible.
             content_records.append(
                 content_record
             )
 
-            buckets[
-                fingerprint
-            ].append(content_record)
+            # Only complete or authoritative fingerprints
+            # participate in exact duplicate grouping.
+            if fingerprint:
 
-            if truncated:
+                buckets[
+                    fingerprint
+                ].append(content_record)
+
+            if truncated and not existing_hash:
 
                 diagnostics.append(
                     {
@@ -1512,9 +1552,25 @@ class DuplicateAnalyzer:
                         "page_id": record["page_id"],
                         "message": (
                             "Content exceeded the configured "
-                            "comparison character limit. Its "
-                            "fingerprint represents the bounded "
-                            "normalized prefix, not the complete page."
+                            "comparison character limit and no "
+                            "complete extracted main-content hash "
+                            "was available. Exact duplicate "
+                            "classification was skipped."
+                        ),
+                    }
+                )
+
+            elif truncated:
+
+                diagnostics.append(
+                    {
+                        "stage": "exact_content",
+                        "severity": "info",
+                        "page_id": record["page_id"],
+                        "message": (
+                            "Local content comparison was truncated. "
+                            "The complete extracted main-content "
+                            "fingerprint was used for exact matching."
                         ),
                     }
                 )
@@ -1571,6 +1627,26 @@ class DuplicateAnalyzer:
             content = record["normalized_content"]
 
             if not content:
+                continue
+
+            # Do not compare incomplete document prefixes
+            # as though they represented complete pages.
+            if record.get("content_truncated"):
+
+                diagnostics.append(
+                    {
+                        "stage": "near_duplicate_content",
+                        "severity": "warning",
+                        "page_id": record["page_id"],
+                        "message": (
+                            "Near-duplicate comparison was skipped "
+                            "because the available content was "
+                            "truncated. Full-document similarity "
+                            "could not be established."
+                        ),
+                    }
+                )
+
                 continue
 
             words = content.split()
@@ -1689,14 +1765,24 @@ class DuplicateAnalyzer:
                 signature,
             )
 
+        # ----------------------------------------------------
+        # BOUNDED CANDIDATE GENERATION
+        # ----------------------------------------------------
+
         pairs = set()
+
+        candidate_generation_capped = False
+
+        candidate_limit = self.max_pair_comparisons
 
         for record in records:
 
             page_id = record["page_id"]
 
-            candidates = lsh.query(
-                signatures[page_id]
+            candidates = sorted(
+                lsh.query(
+                    signatures[page_id]
+                )
             )
 
             for candidate in candidates:
@@ -1710,35 +1796,32 @@ class DuplicateAnalyzer:
                     )
                 )
 
+                if pair in pairs:
+                    continue
+
+                if len(pairs) >= candidate_limit:
+
+                    candidate_generation_capped = True
+
+                    break
+
                 pairs.add(pair)
 
-        comparisons = []
+            if candidate_generation_capped:
+                break
 
-        dsu = DisjointSet(
-            by_id.keys()
-        )
+        # ----------------------------------------------------
+        # VERIFY CANDIDATE PAIRS
+        # ----------------------------------------------------
+
+        comparisons = []
 
         verified_count = 0
 
         for first_id, second_id in sorted(pairs):
 
-            if verified_count >= self.max_pair_comparisons:
-
-                diagnostics.append(
-                    {
-                        "stage": "near_duplicate_content",
-                        "severity": "warning",
-                        "message": (
-                            "The configured maximum pair-comparison "
-                            "limit was reached. Remaining candidates "
-                            "were not verified."
-                        ),
-                    }
-                )
-
-                break
-
             first = by_id[first_id]
+
             second = by_id[second_id]
 
             similarity = jaccard_similarity(
@@ -1751,11 +1834,6 @@ class DuplicateAnalyzer:
             if similarity < self.similarity_threshold:
                 continue
 
-            dsu.union(
-                first_id,
-                second_id,
-            )
-
             comparisons.append(
                 self._make_comparison(
                     first,
@@ -1764,6 +1842,48 @@ class DuplicateAnalyzer:
                     "minhash_lsh_verified_jaccard",
                 )
             )
+
+        if candidate_generation_capped:
+
+            diagnostics.append(
+                {
+                    "stage": "near_duplicate_content",
+                    "severity": "warning",
+                    "message": (
+                        "MinHash candidate generation reached "
+                        "the configured pair-comparison limit. "
+                        "Additional candidate pairs were not "
+                        "generated or verified. Coverage is incomplete."
+                    ),
+                    "details": {
+                        "candidate_pairs": len(pairs),
+                        "comparisons_verified": verified_count,
+                        "comparisons_skipped": 0,
+                        "coverage_incomplete": (
+                            candidate_generation_capped
+                        ),
+                        "comparison_summary": True,
+                    },
+                }
+            )
+
+        diagnostics.append(
+            {
+                "stage": "near_duplicate_content",
+                "severity": "info",
+                "message": (
+                    f"MinHash/LSH generated {len(pairs)} candidate "
+                    f"pairs; {verified_count} were verified."
+                ),
+                "details": {
+                    "candidate_pairs": len(pairs),
+                    "comparisons_verified": verified_count,
+                    "coverage_incomplete": (
+                        candidate_generation_capped
+                    ),
+                },
+            }
+        )
 
         groups = self._comparison_groups(
             records,
@@ -1816,12 +1936,17 @@ class DuplicateAnalyzer:
                 {
                     "stage": "near_duplicate_content",
                     "severity": "warning",
-                    "message": (
-                        "Near-duplicate comparison was skipped because "
-                        f"{len(records)} eligible pages exceed the "
-                        f"fallback limit of {self.max_pages_for_fallback}. "
-                        "Install datasketch for scalable MinHash/LSH."
-                    ),
+                    "details": {
+                        "total_possible_pairs": (
+                            len(records) * (len(records) - 1) // 2
+                        ),
+                        "comparisons_checked": 0,
+                        "comparisons_skipped": (
+                            len(records) * (len(records) - 1) // 2
+                        ),
+                        "coverage_incomplete": True,
+                        "comparison_summary": True,
+                    },
                 }
             )
 
@@ -1831,33 +1956,38 @@ class DuplicateAnalyzer:
                 diagnostics,
             )
 
-        pairs = list(
-            combinations(
-                records,
-                2,
-            )
+        # ----------------------------------------------------
+        # CALCULATE TOTAL POSSIBLE PAIRS
+        # ----------------------------------------------------
+
+        total_possible_pairs = (
+            len(records)
+            * (len(records) - 1)
+            // 2
         )
 
-        if len(pairs) > self.max_pair_comparisons:
+        comparison_limit = min(
+            total_possible_pairs,
+            self.max_pair_comparisons,
+        )
 
-            pairs = pairs[
-                :self.max_pair_comparisons
-            ]
-
-            diagnostics.append(
-                {
-                    "stage": "near_duplicate_content",
-                    "severity": "warning",
-                    "message": (
-                        "Fallback pair comparisons were capped. "
-                        "Near-duplicate coverage is incomplete."
-                    ),
-                }
-            )
+        # ----------------------------------------------------
+        # COMPARE PAIRS WITHOUT MATERIALIZING THE FULL LIST
+        # ----------------------------------------------------
 
         comparisons = []
 
-        for first, second in pairs:
+        comparisons_checked = 0
+
+        for first, second in combinations(
+            records,
+            2,
+        ):
+
+            if comparisons_checked >= comparison_limit:
+                break
+
+            comparisons_checked += 1
 
             similarity = jaccard_similarity(
                 first["shingles"],
@@ -1876,6 +2006,55 @@ class DuplicateAnalyzer:
                 )
             )
 
+        # ----------------------------------------------------
+        # REPORT INCOMPLETE COVERAGE
+        # ----------------------------------------------------
+
+        comparisons_skipped = max(
+            0,
+            total_possible_pairs - comparisons_checked,
+        )
+
+        if comparisons_skipped:
+
+            diagnostics.append(
+                {
+                    "stage": "near_duplicate_content",
+                    "severity": "warning",
+                    "message": (
+                        "Fallback pair comparisons reached "
+                        "the configured limit. "
+                        "Near-duplicate coverage is incomplete."
+                    ),
+                    "details": {
+                        "total_possible_pairs": total_possible_pairs,
+                        "comparisons_checked": comparisons_checked,
+                        "comparisons_skipped": comparisons_skipped,
+                        "coverage_incomplete": True,
+                    },
+                }
+            )
+
+        diagnostics.append(
+            {
+                "stage": "near_duplicate_content",
+                "severity": "info",
+                "message": (
+                    f"Bounded Jaccard comparison examined "
+                    f"{comparisons_checked} of "
+                    f"{total_possible_pairs} possible page pairs."
+                ),
+                "details": {
+                    "total_possible_pairs": total_possible_pairs,
+                    "comparisons_checked": comparisons_checked,
+                    "comparisons_skipped": comparisons_skipped,
+                    "coverage_incomplete": bool(
+                        comparisons_skipped
+                    ),
+                },
+            }
+        )
+
         groups = self._comparison_groups(
             records,
             comparisons,
@@ -1888,7 +2067,7 @@ class DuplicateAnalyzer:
                 "severity": "info",
                 "message": (
                     f"Bounded Jaccard comparison examined "
-                    f"{len(pairs)} page pairs."
+                    f"{comparisons_checked} page pairs."
                 ),
             }
         )
@@ -2228,22 +2407,63 @@ def summarize_duplicates(
                         str(page_id)
                     )
 
+    # --------------------------------------------------------
+    # COMPARISON COVERAGE
+    # --------------------------------------------------------
+
     diagnostics = data.get(
         "diagnostics",
         [],
     )
 
-    incomplete = any(
-        (
-            isinstance(item, Mapping)
-            and (
-                "capped" in str(item.get("message", "")).lower()
-                or "skipped" in str(item.get("message", "")).lower()
-                or "incomplete" in str(item.get("message", "")).lower()
-            )
+    comparisons_completed = 0
+
+    comparisons_skipped = 0
+
+    incomplete = False
+
+    for item in diagnostics:
+
+        if not isinstance(item, Mapping):
+            continue
+
+        details = item.get(
+            "details",
+            {},
         )
-        for item in diagnostics
-    )
+
+        if not isinstance(details, Mapping):
+            continue
+
+        if not details.get("comparison_summary"):
+            continue
+
+        comparisons_completed += int(
+            details.get(
+                "comparisons_checked",
+                details.get(
+                    "comparisons_verified",
+                    0,
+                ),
+            )
+            or 0
+        )
+
+        comparisons_skipped += int(
+            details.get(
+                "comparisons_skipped",
+                0,
+            )
+            or 0
+        )
+
+        if details.get("coverage_incomplete") is True:
+
+            incomplete = True
+
+    # --------------------------------------------------------
+    # FINAL SUMMARY
+    # --------------------------------------------------------
 
     return DuplicateSummary(
         total_pages=data.get(
@@ -2258,15 +2478,8 @@ def summarize_duplicates(
         exact_content_groups=counts["exact_content"],
         near_duplicate_groups=counts["near_duplicate_content"],
         pages_in_duplicate_groups=len(pages),
-        comparisons_completed=len(
-            data.get(
-                "comparisons",
-                [],
-            )
-        ),
-        comparisons_skipped=(
-            1 if incomplete else 0
-        ),
+        comparisons_completed=comparisons_completed,
+        comparisons_skipped=comparisons_skipped,
         analysis_complete=not incomplete,
     )
 
