@@ -467,6 +467,80 @@ def _extract_datasets_from_manager(
 # SUMMARY METRICS
 # ============================================================
 
+def _is_actionable_issue(
+    issue: Mapping[str, Any],
+) -> bool:
+    """
+    Determine whether a record is a sufficiently supported
+    actionable SEO issue.
+
+    Analysis results and informational observations are
+    not automatically counted as confirmed issues.
+    """
+
+    record_type = str(
+        _get(
+            issue,
+            "record_type",
+            "finding_type",
+            default="",
+        )
+    ).strip().lower()
+
+    explicit_issue = (
+        record_type in {
+            "issue",
+            "finding",
+            "seo_issue",
+            "actionable_issue",
+        }
+        or issue.get("is_issue") is True
+    )
+
+    if not explicit_issue:
+        return False
+
+    title = _get(
+        issue,
+        "title",
+        "name",
+        "rule_name",
+    )
+
+    severity = _get(
+        issue,
+        "severity",
+    )
+
+    evidence = _get(
+        issue,
+        "evidence",
+        default=None,
+    )
+
+    recommendation = _get(
+        issue,
+        "recommendation",
+        "recommended_action",
+        "fix",
+    )
+
+    affected_scope = _get(
+        issue,
+        "url",
+        "page_url",
+        "page_id",
+    )
+
+    site_wide = issue.get("site_wide") is True
+
+    return bool(
+        title
+        and severity
+        and evidence
+        and recommendation
+        and (affected_scope or site_wide)
+    )
 
 def _count_status(
     pages: list[dict[str, Any]],
@@ -556,54 +630,63 @@ def _build_summary(
 
     internal_links = 0
     external_links = 0
+    unknown_scope_links = 0
     broken_links = 0
 
     for link in links:
 
-        link_type = str(
+        scope = str(
             _get(
                 link,
-                "link_type",
-                "type",
-                "classification",
+                "scope",
                 default="",
             )
-        ).lower()
+        ).strip().lower()
 
-        if "internal" in link_type:
-            internal_links += 1
-
-        elif "external" in link_type:
-            external_links += 1
-
-        status = _to_int(
-            _get(
-                link,
-                "status_code",
-                "status",
-                default=0,
-            )
+        is_internal = _get(
+            link,
+            "is_internal",
+            default=None,
         )
 
-        if status >= 400:
-            broken_links += 1
+        is_external = _get(
+            link,
+            "is_external",
+            default=None,
+        )
 
-    if not internal_links and not external_links:
+        # Explicit boolean fields take precedence.
+        if is_internal is True:
+            internal_links += 1
 
-        for link in links:
+        elif is_external is True:
+            external_links += 1
 
+        elif scope == "internal":
+            internal_links += 1
+
+        elif scope == "external":
+            external_links += 1
+
+        else:
+
+            # Fall back to comparing actual source and
+            # destination hosts when classification is absent.
             source = _get(
                 link,
+                "source_page_url",
                 "source_url",
-                "from",
                 "source",
+                "from",
                 default="",
             )
 
             destination = _get(
                 link,
+                "resolved_url",
                 "destination_url",
                 "target_url",
+                "normalized_url",
                 "to",
                 default="",
             )
@@ -625,6 +708,39 @@ def _build_summary(
 
             elif destination_host:
                 external_links += 1
+
+            else:
+                unknown_scope_links += 1
+
+        # Only count a broken link when an actual destination
+        # HTTP response status has been observed.
+        destination_status = _get(
+            link,
+            "destination_status",
+            "status_code",
+            "status",
+            default=None,
+        )
+
+        destination_state = str(
+            _get(
+                link,
+                "destination_status_state",
+                default="",
+            )
+        ).strip().lower()
+
+        if (
+            destination_status is not None
+            and destination_state not in (
+                "not_observed",
+                "not_checked",
+                "unknown",
+                "not_applicable",
+            )
+            and _to_int(destination_status) >= 400
+        ):
+            broken_links += 1
 
     successful_pages = _count_status(
         pages,
@@ -662,9 +778,21 @@ def _build_summary(
         for value in known_indexability
     )
 
+    actionable_issues = [
+        issue
+        for issue in issues
+        if _is_actionable_issue(issue)
+    ]
+
+    analysis_records = [
+        issue
+        for issue in issues
+        if not _is_actionable_issue(issue)
+    ]
+
     severity_counts = Counter()
 
-    for issue in issues:
+    for issue in actionable_issues:
 
         severity = str(
             _get(
@@ -676,21 +804,101 @@ def _build_summary(
 
         severity_counts[severity] += 1
 
+    analysis_severity_counts = Counter()
+
+    for record in analysis_records:
+
+        severity = str(
+            _get(
+                record,
+                "severity",
+                default="unknown",
+            )
+        ).strip().lower()
+
+        analysis_severity_counts[severity] += 1
+
     diagnostic_status_counts = Counter()
 
     for diagnostic in diagnostics:
+
+        details = _get(
+            diagnostic,
+            "details",
+            default={},
+        )
+
+        if not isinstance(details, Mapping):
+            details = {}
 
         status = str(
             _get(
                 diagnostic,
                 "status",
-                "severity",
-                "category",
-                default="unknown",
+                default=_get(
+                    details,
+                    "status",
+                    default="unknown",
+                ),
             )
         ).strip().lower()
 
-        diagnostic_status_counts[status] += 1
+        category = str(
+            _get(
+                diagnostic,
+                "category",
+                "code",
+                default="",
+            )
+        ).strip().lower()
+
+        blocked_flag = (
+            diagnostic.get("blocked") is True
+        )
+
+        is_rate_limited = (
+            "rate_limit" in category
+            or "rate-limited" in category
+            or "rate_limited" in category
+            or "circuit_open" in category
+        )
+
+        is_blocked = (
+            blocked_flag
+            or status == "blocked"
+            or is_rate_limited
+        )
+
+        is_partial = (
+            diagnostic.get("partial") is True
+            or status == "partial"
+        )
+
+        is_skipped = (
+            status == "skipped"
+            or status.startswith("skipped_")
+        )
+
+        is_failed = (
+            status in ("failed", "error")
+            and not is_blocked
+            and not is_skipped
+        )
+
+        if is_blocked:
+            diagnostic_status_counts["blocked"] += 1
+
+        elif is_partial:
+            diagnostic_status_counts["partial"] += 1
+
+        elif is_skipped:
+            diagnostic_status_counts["skipped"] += 1
+
+        elif is_failed:
+            diagnostic_status_counts["failed"] += 1
+
+        else:
+            diagnostic_status_counts["other"] += 1
 
     failed_resources = sum(
         _to_int(
@@ -704,11 +912,36 @@ def _build_summary(
         for resource in resources
     )
 
-    total_discovered = _to_int(
-        supplied.get(
-            "total_discovered",
-            len(pages),
-        )
+    # Use a real discovery count when available.
+    # Never assume that the number of stored page records
+    # equals the number of discovered or scheduled URLs.
+
+    discovered_raw = supplied.get(
+        "total_discovered",
+        supplied.get("discovered_count"),
+    )
+
+    scheduled_raw = supplied.get(
+        "crawl_scheduled_count",
+        supplied.get("scheduled_count"),
+    )
+
+    total_discovered = (
+        _to_int(discovered_raw)
+        if discovered_raw is not None
+        else None
+    )
+
+    total_scheduled = (
+        _to_int(scheduled_raw)
+        if scheduled_raw is not None
+        else None
+    )
+
+    coverage_denominator = (
+        total_discovered
+        if total_discovered is not None and total_discovered > 0
+        else total_scheduled
     )
 
     crawl_coverage = supplied.get(
@@ -717,10 +950,13 @@ def _build_summary(
 
     if crawl_coverage is None:
 
-        if total_discovered > 0:
+        if (
+            coverage_denominator is not None
+            and coverage_denominator > 0
+        ):
 
             crawl_coverage = (
-                len(pages) / total_discovered
+                len(pages) / coverage_denominator
             ) * 100
 
         else:
@@ -749,20 +985,25 @@ def _build_summary(
             for resource in resources
         ),
         "third_party_resources": sum(
-            bool(
-                _get(
-                    resource,
-                    "is_third_party",
-                    default=False,
-                )
+            (
+                resource.get("third_party") is True
+                or resource.get("is_third_party") is True
             )
             for resource in resources
         ),
-        "total_issues": len(issues),
+        # Confirmed actionable issues only.
+        "total_issues": len(actionable_issues),
+
         "critical_issues": severity_counts["critical"],
         "high_issues": severity_counts["high"],
         "medium_issues": severity_counts["medium"],
         "low_issues": severity_counts["low"],
+
+        # Preserve analysis results separately.
+        "total_analysis_records": len(analysis_records),
+        "analysis_info_records": analysis_severity_counts["info"],
+        "analysis_warning_records": analysis_severity_counts["warning"],
+        "analysis_unknown_records": analysis_severity_counts["unknown"],
         "total_diagnostics": len(diagnostics),
         "failed_operations": (
             diagnostic_status_counts["failed"]
@@ -775,6 +1016,9 @@ def _build_summary(
         "non_indexable_pages": non_indexable_pages,
         "known_indexability_pages": len(known_indexability),
         "total_discovered": total_discovered,
+        "total_scheduled": total_scheduled,
+        "crawl_coverage_denominator": coverage_denominator,
+
         "crawl_coverage_percent": (
             round(_to_number(crawl_coverage), 2)
             if crawl_coverage is not None
@@ -782,17 +1026,23 @@ def _build_summary(
         ),
     }
 
-    # Preserve explicitly supplied authoritative metrics.
-    calculated.update(supplied)
+    category_counts = Counter()
 
-    # Always retain the actual normalized dataset counts.
-    calculated.update({
-        "total_pages": len(pages),
-        "total_links": len(links),
-        "total_resources": len(resources),
-        "total_issues": len(issues),
-        "total_diagnostics": len(diagnostics),
-    })
+    for issue in issues:
+
+        if not _is_actionable_issue(issue):
+            continue
+
+        category = str(
+            _get(
+                issue,
+                "category",
+                default="",
+            )
+        ).strip()
+
+        if category:
+            category_counts[category] += 1
 
     return calculated
 
@@ -845,6 +1095,9 @@ def _build_chart_data(
 
     for issue in issues:
 
+        if not _is_actionable_issue(issue):
+            continue
+
         severity = str(
             _get(
                 issue,
@@ -859,15 +1112,19 @@ def _build_chart_data(
 
     for issue in issues:
 
+        if not _is_actionable_issue(issue):
+            continue
+
         category = str(
             _get(
                 issue,
                 "category",
-                default="Uncategorized",
+                default="",
             )
         ).strip()
 
-        category_counts[category or "Uncategorized"] += 1
+        if category:
+            category_counts[category] += 1
 
     def build_items(counter: Counter) -> list[dict[str, Any]]:
 

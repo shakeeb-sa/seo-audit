@@ -1510,7 +1510,7 @@ class ExcelReportGenerator:
         )
 
         worksheet.merge_cells(
-            "A1:D1"
+            "A1:F1"
         )
 
         worksheet.row_dimensions[
@@ -1555,6 +1555,8 @@ class ExcelReportGenerator:
             "METRIC",
             "VALUE",
             "UNIT",
+            "AVAILABILITY",
+            "DESCRIPTION",
             "SOURCE / LIMITATION",
         ])
 
@@ -1575,6 +1577,11 @@ class ExcelReportGenerator:
                 "value"
             )
 
+            available = item.get(
+                "available",
+                value is not None,
+            )
+
             limitation = item.get(
                 "limitation"
             )
@@ -1583,15 +1590,18 @@ class ExcelReportGenerator:
                 "source_dataset"
             )
 
-            description = (
-                source or ""
+            description = item.get(
+                "description",
+                "",
             )
+
+            source_description = source or ""
 
             if limitation:
 
-                description = (
-                    f"{description} | {limitation}"
-                    if description
+                source_description = (
+                    f"{source_description} | {limitation}"
+                    if source_description
                     else limitation
                 )
 
@@ -1603,11 +1613,21 @@ class ExcelReportGenerator:
                 ).title(),
             )
 
+            availability_label = (
+                "Available"
+                if available
+                else "Not available"
+            )
+
             worksheet.append([
                 clean_excel_text(
                     str(label)
                 ),
-                value,
+
+                clean_excel_text(
+                    value
+                ),
+
                 clean_excel_text(
                     str(
                         item.get(
@@ -1616,8 +1636,15 @@ class ExcelReportGenerator:
                         )
                     )
                 ),
+
+                availability_label,
+
                 clean_excel_text(
                     str(description)
+                ),
+
+                clean_excel_text(
+                    str(source_description)
                 ),
             ])
 
@@ -1643,14 +1670,16 @@ class ExcelReportGenerator:
         worksheet.freeze_panes = "A7"
 
         worksheet.auto_filter.ref = (
-            f"A{header_row}:D{worksheet.max_row}"
+            f"A{header_row}:F{worksheet.max_row}"
         )
 
         widths = {
             "A": 34,
-            "B": 20,
-            "C": 18,
-            "D": 75,
+            "B": 18,
+            "C": 15,
+            "D": 18,
+            "E": 55,
+            "F": 65,
         }
 
         for column, width in widths.items():
@@ -1760,7 +1789,11 @@ class ExcelReportGenerator:
                     clean_excel_text(
                         str(label)
                     ),
-                    value,
+
+                    clean_excel_text(
+                        value
+                    ),
+
                     clean_excel_text(
                         str(
                             chart.get(
@@ -1840,9 +1873,117 @@ class ExcelReportGenerator:
             [],
         )
 
-        chart_data_start_row = 2
+        # Add a readable chart register before the visual charts.
+        worksheet.append([
+            "CHART ID",
+            "CHART TITLE",
+            "CHART TYPE",
+            "SOURCE DATASET",
+            "CATEGORY COUNT",
+            "DESCRIPTION",
+            "LIMITATIONS",
+        ])
 
-        current_row = chart_data_start_row
+        for chart_item in charts:
+
+            if not isinstance(chart_item, Mapping):
+                continue
+
+            labels = chart_item.get(
+                "labels",
+                [],
+            )
+
+            limitations = chart_item.get(
+                "limitations",
+                [],
+            )
+
+            worksheet.append([
+                clean_excel_text(
+                    str(
+                        chart_item.get(
+                            "chart_id",
+                            "",
+                        )
+                    )
+                ),
+
+                clean_excel_text(
+                    str(
+                        chart_item.get(
+                            "title",
+                            "",
+                        )
+                    )
+                ),
+
+                clean_excel_text(
+                    str(
+                        chart_item.get(
+                            "chart_type",
+                            "",
+                        )
+                    )
+                ),
+
+                clean_excel_text(
+                    str(
+                        chart_item.get(
+                            "source_dataset",
+                            "",
+                        ) or ""
+                    )
+                ),
+
+                len(labels),
+
+                clean_excel_text(
+                    str(
+                        chart_item.get(
+                            "description",
+                            "",
+                        )
+                    )
+                ),
+
+                clean_excel_text(
+                    "; ".join(
+                        str(item)
+                        for item in limitations
+                    )
+                ),
+            ])
+
+        # Style the chart register header.
+        for cell in worksheet[2]:
+
+            cell.fill = PatternFill(
+                fill_type="solid",
+                fgColor=COLORS["blue"],
+            )
+
+            cell.font = Font(
+                bold=True,
+                color=COLORS["white"],
+            )
+
+            cell.alignment = Alignment(
+                vertical="center",
+                wrap_text=True,
+            )
+
+        if len(charts) > 0:
+
+            worksheet.auto_filter.ref = (
+                f"A2:G{worksheet.max_row}"
+            )
+
+        worksheet.freeze_panes = "A3"
+
+        chart_start_row = worksheet.max_row + 3
+
+        chart_index = 0
 
         for chart_data_item in charts:
 
@@ -2052,33 +2193,64 @@ class ExcelReportGenerator:
 
                 chart.width = 18
 
-            # Place charts in two-column blocks.
+            # Place charts in a genuine two-column layout.
 
             column = (
-                1 if current_row % 2 == 0 else 10
+                1
+                if chart_index % 2 == 0
+                else 10
+            )
+
+            chart_row = (
+                chart_start_row
+                + (chart_index // 2) * 20
             )
 
             worksheet.add_chart(
                 chart,
-                f"{get_column_letter(column)}{current_row}",
+                f"{get_column_letter(column)}{chart_row}",
             )
 
-            current_row += 20
+            chart_index += 1
 
         if not charts:
 
-            worksheet["A3"] = (
-                "No chart data was available for this audit."
+            worksheet["A4"] = (
+                "No validated chart data was available for this audit."
             )
 
-            worksheet["A3"].font = Font(
+            worksheet["A4"].font = Font(
                 italic=True,
                 color=COLORS["grey"],
             )
 
-        worksheet.column_dimensions[
-            "A"
-        ].width = 24
+        elif chart_index == 0:
+
+            worksheet["A4"] = (
+                "Chart data was supplied, but no visual charts "
+                "could be generated. Review the Chart Data sheet."
+            )
+
+            worksheet["A4"].font = Font(
+                italic=True,
+                color=COLORS["orange_text"],
+            )
+
+        chart_register_widths = {
+            "A": 28,
+            "B": 38,
+            "C": 16,
+            "D": 22,
+            "E": 18,
+            "F": 55,
+            "G": 55,
+        }
+
+        for column, width in chart_register_widths.items():
+
+            worksheet.column_dimensions[
+                column
+            ].width = width
 
         worksheet.column_dimensions[
             "J"
@@ -2339,16 +2511,20 @@ class ExcelReportGenerator:
                 "Underlying values used to generate charts.",
             ),
             (
-                "Issues",
-                "Recorded SEO findings and severity classifications.",
+                "Confirmed Issues",
+                "Evidence-backed, actionable SEO issues requiring attention.",
+            ),
+            (
+                "Analysis Records",
+                "Informational observations, unverified results and analysis outputs that are not confirmed issues.",
             ),
             (
                 "Recommendations",
                 "Recommendations supplied by the analysis/reporting pipeline.",
             ),
             (
-                "Crawl Statistics",
-                "Diagnostics and crawl execution information.",
+                "Diagnostics",
+                "Crawl failures, blocked operations, extraction warnings and data-quality events.",
             ),
             (
                 "Data Dictionary",
@@ -2454,7 +2630,7 @@ class ExcelReportGenerator:
                 chart_data_sheet,
             )
 
-        # Include original findings and recommendations.
+        # Separate confirmed SEO issues from other analysis records.
 
         issue_records = None
 
@@ -2495,11 +2671,47 @@ class ExcelReportGenerator:
 
         if issue_records is not None:
 
-            self._write_records_sheet(
-                workbook,
-                sheet_name="Issues",
-                records=issue_records,
+            from reporting.charts import (
+                is_actionable_finding,
             )
+
+            normalized_issue_records = normalize_records(
+                issue_records
+            )
+
+            confirmed_issue_records = []
+
+            analysis_records = []
+
+            for record in normalized_issue_records:
+
+                if is_actionable_finding(record):
+
+                    confirmed_issue_records.append(
+                        record
+                    )
+
+                else:
+
+                    analysis_records.append(
+                        record
+                    )
+
+            if confirmed_issue_records:
+
+                self._write_records_sheet(
+                    workbook,
+                    sheet_name="Confirmed Issues",
+                    records=confirmed_issue_records,
+                )
+
+            if analysis_records:
+
+                self._write_records_sheet(
+                    workbook,
+                    sheet_name="Analysis Records",
+                    records=analysis_records,
+                )
 
         if recommendation_records is not None:
 
@@ -2513,7 +2725,7 @@ class ExcelReportGenerator:
 
             self._write_records_sheet(
                 workbook,
-                sheet_name="Crawl Statistics",
+                sheet_name="Diagnostics",
                 records=diagnostics_records,
             )
 
