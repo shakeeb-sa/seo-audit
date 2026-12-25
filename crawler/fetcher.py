@@ -1700,6 +1700,10 @@ class HTTPFetcher:
                         async with self._statistics_lock:
                             self._statistics["requests_retried"] += 1
 
+                        # Release the streaming response and its
+                        # connection before waiting for the retry.
+                        await response.aclose()
+
                         await asyncio.sleep(delay)
 
                         continue

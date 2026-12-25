@@ -60,6 +60,9 @@ DEFAULT_PER_HOST_DELAY = 3.0
 DEFAULT_RESPECT_ROBOTS = True
 DEFAULT_USER_AGENT = "SEO-Auditor"
 
+# Stop requesting a host after repeated rate limiting.
+DEFAULT_MAX_CONSECUTIVE_429 = 3
+
 
 # ============================================================
 # EXCEPTIONS AND STATUSES   
@@ -630,10 +633,15 @@ class CrawlScheduler:
             float,
         ] = {}
 
+        # Consecutive HTTP 429 responses per host.
         self._host_429_count: dict[
             str,
             int,
         ] = {}
+
+        # Hosts paused for the remainder of this crawl
+        # after repeated HTTP 429 responses.
+        self._host_circuit_open: set[str] = set()
 
         self._stats_lock = asyncio.Lock()
 
@@ -1193,10 +1201,12 @@ class CrawlScheduler:
     async def _wait_for_host_slot(
         self,
         host: str,
-    ) -> None:
+    ) -> bool:
         """
-        Enforce minimum spacing and adaptive cooldown
-        between requests to the same host.
+        Enforce host request spacing and cooldown.
+
+        Return False when the host circuit breaker
+        has been opened after repeated HTTP 429 responses.
         """
 
         lock = self._host_rate_locks.setdefault(
@@ -1207,6 +1217,10 @@ class CrawlScheduler:
         async with lock:
 
             while True:
+
+                # Never send another request to a paused host.
+                if host in self._host_circuit_open:
+                    return False
 
                 now = time.monotonic()
 
@@ -1246,9 +1260,16 @@ class CrawlScheduler:
 
                 await asyncio.sleep(wait_for)
 
+            # Check again immediately before allowing a request.
+            if host in self._host_circuit_open:
+                return False
+
             self._host_last_start[host] = (
                 time.monotonic()
             )
+
+            return True
+
 
     def _apply_host_backoff(
         self,
@@ -1257,13 +1278,10 @@ class CrawlScheduler:
         url: str,
     ) -> None:
         """
-        Apply an adaptive host cooldown after HTTP 429.
+        Apply adaptive host cooldown after HTTP 429.
 
-        Respects Retry-After when available.
-        Otherwise uses exponential backoff.
-
-        The fetcher remains responsible for retrying
-        the current HTTP request.
+        Open the circuit breaker after repeated
+        consecutive HTTP 429 responses.
         """
 
         status = self._response_value(
@@ -1278,10 +1296,7 @@ class CrawlScheduler:
             return
 
         if status != 429:
-
-            if 200 <= status < 400:
-                self._host_429_count[host] = 0
-
+            self._host_429_count[host] = 0
             return
 
         attempt = (
@@ -1290,7 +1305,6 @@ class CrawlScheduler:
 
         self._host_429_count[host] = attempt
 
-        # Read response headers.
         headers = self._response_value(
             response,
             "response_headers",
@@ -1301,35 +1315,23 @@ class CrawlScheduler:
         retry_after = None
 
         if isinstance(headers, Mapping):
-
             for key, value in headers.items():
-
                 if str(key).lower() == "retry-after":
                     retry_after = value
                     break
 
         delay = None
 
-        # Retry-After may contain seconds or an HTTP date.
         if retry_after is not None:
-
             try:
-
-                delay = max(
-                    0.0,
-                    float(retry_after),
-                )
-
+                delay = max(0.0, float(retry_after))
             except (TypeError, ValueError):
-
                 try:
-
                     retry_date = parsedate_to_datetime(
                         str(retry_after)
                     )
 
                     if retry_date.tzinfo is None:
-
                         retry_date = retry_date.replace(
                             tzinfo=timezone.utc
                         )
@@ -1341,33 +1343,22 @@ class CrawlScheduler:
                             - datetime.now(timezone.utc)
                         ).total_seconds(),
                     )
-
                 except (
                     TypeError,
                     ValueError,
                     OverflowError,
                 ):
-
                     delay = None
 
-        # Fallback exponential backoff.
         if delay is None:
-
             delay = min(
                 120.0,
                 2.0 * (2 ** min(attempt - 1, 6)),
             )
 
-        cooldown_until = (
-            time.monotonic() + delay
-        )
-
         self._host_cooldown_until[host] = max(
-            self._host_cooldown_until.get(
-                host,
-                0.0,
-            ),
-            cooldown_until,
+            self._host_cooldown_until.get(host, 0.0),
+            time.monotonic() + delay,
         )
 
         self._add_diagnostic(
@@ -1384,6 +1375,22 @@ class CrawlScheduler:
                 "delay_seconds": delay,
             },
         )
+
+        if attempt >= DEFAULT_MAX_CONSECUTIVE_429:
+            self._host_circuit_open.add(host)
+
+            self._add_diagnostic(
+                "host_rate_limit_circuit_open",
+                (
+                    "Further requests to this host were "
+                    "paused after repeated HTTP 429 responses."
+                ),
+                url,
+                {
+                    "host": host,
+                    "consecutive_429": attempt,
+                },
+            )
 
     # ========================================================
     # FETCHER INTEGRATION
@@ -1540,7 +1547,39 @@ class CrawlScheduler:
 
             async with semaphore:
 
-                await self._wait_for_host_slot(host)
+                host_allowed = await self._wait_for_host_slot(
+                    host
+                )
+
+                if not host_allowed:
+
+                    record.status = CrawlStatus.FAILED
+
+                    record.error_category = (
+                        "host_rate_limit_circuit_open"
+                    )
+
+                    record.error_message = (
+                        "Request skipped because this host "
+                        "was paused after repeated HTTP 429 responses."
+                    )
+
+                    self._add_diagnostic(
+                        "host_request_skipped",
+                        record.error_message,
+                        request.url,
+                        {
+                            "host": host,
+                            "consecutive_429": (
+                                self._host_429_count.get(
+                                    host,
+                                    0,
+                                )
+                            ),
+                        },
+                    )
+
+                    return self._finish_record(record)
 
                 response = await self._fetch(request.url)
 

@@ -597,7 +597,132 @@ class URLDiscovery:
 
         self._sitemap_url_count = 0
 
+        # Conservative discovery request pacing.
+        self.discovery_request_delay = _positive_float(
+            _setting(
+                self.settings,
+                (
+                    "per_host_delay_seconds",
+                    "per_host_delay",
+                ),
+                3.0,
+            ),
+            "discovery_request_delay",
+        )
+
+        # Per-host discovery request tracking.
+        self._discovery_host_locks: dict[
+            str,
+            asyncio.Lock,
+        ] = {}
+
+        self._discovery_host_last_request: dict[
+            str,
+            float,
+        ] = {}
+
+        # Stop further discovery requests to hosts that
+        # explicitly return HTTP 429 or HTTP 403.
+        self._discovery_blocked_hosts: set[str] = set()
+
         self._shopify_enabled_for_run = False
+
+
+    def _discovery_host_key(
+        self,
+        url: str,
+    ) -> str:
+        """Return a normalized origin for discovery pacing."""
+
+        parsed = urlsplit(url)
+
+        return (
+            parsed.scheme.lower()
+            + "://"
+            + parsed.netloc.lower()
+        )
+
+    async def _wait_for_discovery_host(
+        self,
+        url: str,
+    ) -> bool:
+        """
+        Enforce per-host spacing for discovery requests.
+
+        Return False when discovery has been blocked
+        for the host after HTTP 429 or HTTP 403.
+        """
+
+        host = self._discovery_host_key(url)
+
+        lock = self._discovery_host_locks.setdefault(
+            host,
+            asyncio.Lock(),
+        )
+
+        async with lock:
+
+            if host in self._discovery_blocked_hosts:
+                return False
+
+            previous = (
+                self._discovery_host_last_request.get(
+                    host
+                )
+            )
+
+            if previous is not None:
+
+                wait_for = max(
+                    0.0,
+                    self.discovery_request_delay
+                    - (time.monotonic() - previous),
+                )
+
+                if wait_for > 0:
+                    await asyncio.sleep(wait_for)
+
+            if host in self._discovery_blocked_hosts:
+                return False
+
+            self._discovery_host_last_request[host] = (
+                time.monotonic()
+            )
+
+            return True
+
+    def _record_discovery_response(
+        self,
+        url: str,
+        status_code: int,
+        source: str,
+    ) -> None:
+        """
+        Stop additional discovery requests to a host
+        after an explicit HTTP 429 or HTTP 403.
+        """
+
+        if status_code not in (403, 429):
+            return
+
+        host = self._discovery_host_key(url)
+
+        self._discovery_blocked_hosts.add(host)
+
+        self._diagnostic(
+            source,
+            "discovery_host_blocked",
+            (
+                f"Discovery stopped for this host after "
+                f"HTTP {status_code}. No additional discovery "
+                f"requests will be sent during this run."
+            ),
+            url=url,
+            details={
+                "host": host,
+                "status_code": status_code,
+            },
+        )
 
     # ========================================================
     # HTTP CLIENT LIFECYCLE
@@ -1084,6 +1209,24 @@ class URLDiscovery:
 
         try:
 
+            allowed = await self._wait_for_discovery_host(
+                sitemap_url
+            )
+
+            if not allowed:
+
+                self._diagnostic(
+                    "sitemap",
+                    "sitemap_request_skipped",
+                    (
+                        "Sitemap request skipped because "
+                        "discovery was blocked for this host."
+                    ),
+                    url=sitemap_url,
+                )
+
+                return None
+
             async with client.stream(
                 "GET",
                 sitemap_url,
@@ -1098,6 +1241,12 @@ class URLDiscovery:
                 status = response.status_code
 
                 final_url = str(response.url)
+
+                self._record_discovery_response(
+                    sitemap_url,
+                    status,
+                    "sitemap",
+                )
 
                 if status != 200:
 
@@ -1680,8 +1829,32 @@ class URLDiscovery:
 
                 try:
 
+                    allowed = await self._wait_for_discovery_host(
+                        request_url
+                    )
+
+                    if not allowed:
+
+                        self._diagnostic(
+                            "shopify",
+                            "shopify_request_skipped",
+                            (
+                                "Shopify discovery request skipped "
+                                "because the host was blocked."
+                            ),
+                            url=request_url,
+                        )
+
+                        break
+
                     response = await client.get(
                         request_url,
+                    )
+
+                    self._record_discovery_response(
+                        request_url,
+                        response.status_code,
+                        "shopify",
                     )
 
                 except httpx.HTTPError as exc:
@@ -1893,6 +2066,12 @@ class URLDiscovery:
 
         self._sitemap_url_count = 0
 
+        self._discovery_host_last_request.clear()
+
+        self._discovery_blocked_hosts.clear()
+
+        self._discovery_host_locks.clear()
+
         self._shopify_enabled_for_run = False
 
         if seed_urls is None:
@@ -1930,15 +2109,21 @@ class URLDiscovery:
         # 3. Standard sitemap candidates.
         # ----------------------------------------------------
 
-        standard_sitemaps = (
-            self.discover_standard_sitemap_locations(
-                seed_urls
-            )
-        )
+        if robots_sitemaps:
 
-        sitemap_candidates = list(dict.fromkeys(
-            robots_sitemaps + standard_sitemaps
-        ))
+            # robots.txt already supplied sitemap locations.
+            # Avoid unnecessary requests to alternative paths.
+            sitemap_candidates = list(
+                dict.fromkeys(robots_sitemaps)
+            )
+
+        else:
+
+            sitemap_candidates = (
+                self.discover_standard_sitemap_locations(
+                    seed_urls
+                )
+            )
 
         # ----------------------------------------------------
         # 4. Sitemap indexes and nested sitemap documents.
