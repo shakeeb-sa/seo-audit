@@ -77,7 +77,7 @@ https://cg01.sbmm.com.pk/g/g-p-6b2a9b1237088191bf877722e94a7b04-shakeeb/c/6b2e83
 
 
 
-okay we will fix the domain/extraction.py.  file first read the domain/extraction.py.  file from the SEO_Auditor_Complete_Execution_Plan.zip and seo-audit-current.zip and other source file if needed and write down the original code blocks/block which needs to be fixed and then write down the replacement of those code blocks so i can copy and paste and fix them
+okay we will fix the extraction/page_data.py.  file first read the extraction/page_data.py.  file from the SEO_Auditor_Complete_Execution_Plan.zip and seo-audit-current.zip and other source file if needed and write down the original code blocks/block which needs to be fixed and then write down the replacement of those code blocks so i can copy and paste and fix them
 
 
 
@@ -88,6 +88,8 @@ listen i did not change anything you just did i request that please mention the 
 and write down the some cmd command to test the logic i will run in the cmd 
 and write the expected result as well what that would be and the cmd command wont be more and 
 not less they will be according to the file checking only 
+
+done ever waste my time to guess where is the code block write original block fully so it can be found.
 
 and write down which file we have done modified and which file remains which phase is this current we are in 
 which phase remains to complete this entire plan write down the list, 
@@ -103,6 +105,10 @@ C:\Users\computer lab\Desktop\audit\seo-audit\domain\link.py new file done
 C:\Users\computer lab\Desktop\audit\seo-audit\domain\finding.py new file done
 C:\Users\computer lab\Desktop\audit\seo-audit\domain\diagnostic.py new file done
 C:\Users\computer lab\Desktop\audit\seo-audit\domain\extraction.py new file done
+C:\Users\computer lab\Desktop\audit\seo-audit\extraction\page_data.py file modifed done
+
+
+
 
 
 read the  and generate the 
@@ -133,3 +139,11 @@ C:\Users\computer lab\Desktop\audit\seo-audit\domain\link.py new file done
 C:\Users\computer lab\Desktop\audit\seo-audit\domain\finding.py new file done
 C:\Users\computer lab\Desktop\audit\seo-audit\domain\diagnostic.py new file done
 C:\Users\computer lab\Desktop\audit\seo-audit\domain\extraction.py new file done
+C:\Users\computer lab\Desktop\audit\seo-audit\extraction\page_data.py file modifed done
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\diagnostics.py file modified done
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\sqlite_store.py new file done
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\audit_archive.py new file done
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\migrations\001_initial_schema.sql new file done
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\repositories\audits.py new file done
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\repositories\pages.py new file done
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\repositories\links.py new file done

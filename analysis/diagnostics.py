@@ -52,6 +52,11 @@ from enum import Enum
 from threading import RLock
 from typing import Any, Iterable, Mapping, Sequence
 
+from domain.diagnostic import (
+    DiagnosticRecord as CanonicalDiagnosticRecord,
+    DiagnosticStatus,
+)
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -815,6 +820,92 @@ class DiagnosticRecord:
         return json_safe(
             asdict(self)
         )
+
+
+def to_canonical_diagnostic(
+    record: DiagnosticRecord,
+    *,
+    audit_id: Any = None,
+) -> CanonicalDiagnosticRecord:
+    """
+    Convert an existing diagnostic dataclass into the
+    canonical Pydantic diagnostic model.
+
+    Preserves the original diagnostic information,
+    including occurrence counts and evidence.
+    """
+
+    return CanonicalDiagnosticRecord(
+        diagnostic_id=record.diagnostic_id,
+        audit_id=audit_id,
+        crawl_id=record.crawl_id,
+        page_id=record.page_id,
+        resource_id=record.resource_id,
+        url=record.url,
+        category=record.category,
+        code=record.code,
+        severity=record.severity,
+        status=record.status,
+        stage=record.stage,
+        title=record.title,
+        message=record.message,
+        source=record.source,
+        extractor=record.details.get("extractor"),
+        error_type=record.error_type,
+        first_seen_at=record.first_seen_at,
+        last_seen_at=record.last_seen_at,
+        occurrence_count=record.occurrence_count,
+        retryable=record.retryable,
+        partial=record.partial,
+        blocked=record.blocked,
+        operation_outcome=record.operation_outcome,
+        details=json_safe(record.details),
+        evidence=json_safe(record.evidence),
+        tags=list(record.tags),
+    )
+
+
+def to_canonical_diagnostic(
+    record: DiagnosticRecord,
+    *,
+    audit_id: Any = None,
+) -> CanonicalDiagnosticRecord:
+    """
+    Convert an existing diagnostic dataclass into the
+    canonical Pydantic diagnostic model.
+
+    Preserves the original diagnostic information,
+    including occurrence counts and evidence.
+    """
+
+    return CanonicalDiagnosticRecord(
+        diagnostic_id=record.diagnostic_id,
+        audit_id=audit_id,
+        crawl_id=record.crawl_id,
+        page_id=record.page_id,
+        resource_id=record.resource_id,
+        url=record.url,
+        category=record.category,
+        code=record.code,
+        severity=record.severity,
+        status=record.status,
+        stage=record.stage,
+        title=record.title,
+        message=record.message,
+        source=record.source,
+        extractor=record.details.get("extractor"),
+        error_type=record.error_type,
+        first_seen_at=record.first_seen_at,
+        last_seen_at=record.last_seen_at,
+        occurrence_count=record.occurrence_count,
+        retryable=record.retryable,
+        partial=record.partial,
+        blocked=record.blocked,
+        operation_outcome=record.operation_outcome,
+        details=json_safe(record.details),
+        evidence=json_safe(record.evidence),
+        tags=list(record.tags),
+    )
 
 
 @dataclass(slots=True)
@@ -2624,6 +2715,27 @@ class DiagnosticCollector:
             for item in self.all()
         ]
 
+    def to_canonical_records(
+        self,
+        *,
+        audit_id: Any = None,
+    ) -> list[CanonicalDiagnosticRecord]:
+        """
+        Return all collected diagnostics as canonical
+        Pydantic records.
+
+        The original to_records() method remains unchanged
+        for backward compatibility.
+        """
+
+        return [
+            to_canonical_diagnostic(
+                item,
+                audit_id=audit_id,
+            )
+            for item in self.all()
+        ]
+
     def to_dict(
         self,
     ) -> dict[str, Any]:
@@ -2746,11 +2858,13 @@ __all__ = [
     "DiagnosticOperationOutcome",
     "DiagnosticStage",
     "DiagnosticRecord",
+    "CanonicalDiagnosticRecord",
     "DiagnosticSummary",
     "DiagnosticIngestionResult",
     "DiagnosticCollector",
     "build_diagnostic",
     "create_diagnostic",
+    "to_canonical_diagnostic",
     "diagnostic_from_exception",
     "diagnostic_from_http",
     "diagnostic_from_extraction",

@@ -37,6 +37,7 @@ from domain.common import (
     ExtractionState,
     PageId,
     SourceProvenance,
+    new_id,
     utc_now,
 )
 
@@ -64,12 +65,23 @@ class ExtractionSource(str, Enum):
 # EXTRACTOR EXECUTION STATUS
 # ============================================================
 
+class ExtractionRunState(str, Enum):
+    """Overall outcome of an extraction operation or dataset."""
+
+    COMPLETE = "complete"
+    COMPLETE_WITH_DIAGNOSTICS = "complete_with_diagnostics"
+    PARTIAL = "partial"
+    FAILED = "failed"
+    NOT_CHECKED = "not_checked"
+    NOT_AVAILABLE = "not_available"
+
 class ExtractorExecutionStatus(str, Enum):
     """Outcome of executing one individual extractor."""
 
-    COMPLETED = "completed"
+    COMPLETE = "complete"
+    COMPLETE_WITH_DIAGNOSTICS = "complete_with_diagnostics"
     PARTIAL = "partial"
-    FAILED = "failed"
+    ERROR = "error"
     SKIPPED = "skipped"
     NOT_AVAILABLE = "not_available"
     NOT_CHECKED = "not_checked"
@@ -207,7 +219,7 @@ class ExtractionDatasetRecord(DomainModel):
 
     source: ExtractionSource = ExtractionSource.UNKNOWN
 
-    state: ExtractionState = ExtractionState.NOT_CHECKED
+    state: ExtractionRunState = ExtractionRunState.NOT_CHECKED
 
     data: dict[str, Any] = Field(
         default_factory=dict
@@ -254,11 +266,13 @@ class PageExtractionRecord(DomainModel):
     # Identity
     # --------------------------------------------------------
 
-    extraction_id: ExtractionId
+    extraction_id: ExtractionId = Field(
+        default_factory=new_id
+    )
 
     audit_id: AuditId | None = None
 
-    page_id: PageId
+    page_id: PageId | str
 
     page_url: str = Field(
         min_length=1
@@ -268,8 +282,8 @@ class PageExtractionRecord(DomainModel):
     # Extraction lifecycle
     # --------------------------------------------------------
 
-    extraction_state: ExtractionState = (
-        ExtractionState.NOT_CHECKED
+    extraction_state: ExtractionRunState = (
+        ExtractionRunState.NOT_CHECKED
     )
 
     started_at: AwareDatetime | None = None
@@ -320,6 +334,13 @@ class PageExtractionRecord(DomainModel):
     )
 
     custom_results: dict[str, Any] = Field(
+        default_factory=dict
+    )
+
+    # Complete original extraction coordinator output.
+    # Preserves the nested source/rendered result structure.
+
+    extraction_results: dict[str, Any] = Field(
         default_factory=dict
     )
 
