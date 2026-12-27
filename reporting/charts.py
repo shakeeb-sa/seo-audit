@@ -1001,6 +1001,98 @@ def detect_field(
 
     return None
 
+def is_actionable_finding(
+    finding: Mapping[str, Any],
+) -> bool:
+    """
+    Identify explicitly recorded, evidence-backed SEO issues.
+
+    Analysis results, informational observations and records
+    with insufficient evidence are not confirmed issues.
+    """
+
+    record_type = normalize_text(
+        finding.get("record_type")
+    ).casefold()
+
+    if record_type == "analysis_result":
+        return False
+
+    explicit_issue = (
+        record_type in {
+            "issue",
+            "finding",
+            "seo_issue",
+            "actionable_issue",
+        }
+        or finding.get("is_issue") is True
+    )
+
+    if not explicit_issue:
+        return False
+
+    title = get_first_present(
+        finding,
+        (
+            "issue_title",
+            "title",
+            "finding_title",
+            "name",
+        ),
+    )
+
+    category = get_first_present(
+        finding,
+        (
+            "category",
+            "issue_category",
+        ),
+    )
+
+    severity = normalize_text(
+        finding.get("severity")
+    ).casefold()
+
+    evidence = finding.get(
+        "evidence"
+    )
+
+    recommendation = get_first_present(
+        finding,
+        (
+            "recommendation",
+            "recommended_action",
+            "fix",
+        ),
+    )
+
+    affected_url = get_first_present(
+        finding,
+        (
+            "url",
+            "page_url",
+            "affected_url",
+            "page_id",
+        ),
+    )
+
+    site_wide = (
+        finding.get("site_wide") is True
+    )
+
+    return bool(
+        title
+        and category
+        and severity
+        and severity not in {
+            "unknown",
+            "info",
+            "informational",
+        }
+        and evidence
+        and recommendation
+        and (affected_url or site_wide)
+    )
 
 # ============================================================
 # CHART BUILDER
@@ -1273,6 +1365,14 @@ class ChartDataBuilder:
             description="Number of page records supplied to the reporting layer.",
         )
 
+        crawl_summary = self.metadata.get(
+            "crawl_summary",
+            {},
+        )
+
+        if not isinstance(crawl_summary, Mapping):
+            crawl_summary = {}
+
         discovered = self.metadata.get(
             "urls_discovered"
         )
@@ -1281,6 +1381,28 @@ class ChartDataBuilder:
             discovered = self.metadata.get(
                 "discovered_urls"
             )
+
+        if discovered is None:
+            discovered = crawl_summary.get(
+                "discovered_count"
+            )
+
+        scheduled = crawl_summary.get(
+            "scheduled_count",
+            self.metadata.get("crawl_scheduled_count"),
+        )
+
+        completed = crawl_summary.get(
+            "completed_count"
+        )
+
+        failed = crawl_summary.get(
+            "failed_count"
+        )
+
+        skipped = crawl_summary.get(
+            "skipped_count"
+        )
 
         self._add_metric(
             "urls_discovered",
@@ -1292,6 +1414,90 @@ class ChartDataBuilder:
                 if discovered is None
                 else None
             ),
+        )
+
+        self._add_metric(
+            "scheduled_urls",
+            "URLs Scheduled",
+            safe_int(scheduled),
+            dataset=None,
+            limitation=(
+                "Scheduler URL count was not supplied."
+                if scheduled is None
+                else None
+            ),
+        )
+
+        self._add_metric(
+            "completed_urls",
+            "Completed Crawl Tasks",
+            safe_int(completed),
+            dataset=None,
+            limitation=(
+                "Completed task count was not supplied."
+                if completed is None
+                else None
+            ),
+        )
+
+        self._add_metric(
+            "failed_urls",
+            "Failed Crawl Tasks",
+            safe_int(failed),
+            dataset=None,
+            limitation=(
+                "Failed task count was not supplied."
+                if failed is None
+                else None
+            ),
+        )
+
+        self._add_metric(
+            "skipped_urls",
+            "Skipped Crawl Tasks",
+            safe_int(skipped),
+            dataset=None,
+            limitation=(
+                "Skipped task count was not supplied."
+                if skipped is None
+                else None
+            ),
+        )
+
+        coverage_denominator = (
+            safe_int(scheduled)
+            if scheduled is not None
+            else safe_int(discovered)
+        )
+
+        coverage = None
+
+        if coverage_denominator and coverage_denominator > 0:
+
+            coverage = round(
+                (total / coverage_denominator) * 100,
+                2,
+            )
+
+        self._add_metric(
+            "recorded_page_coverage_percent",
+            "Recorded Page Coverage",
+            coverage,
+            unit="percent",
+            dataset=self.registry.actual_name(
+                "pages"
+            ),
+            description=(
+                "Page records divided by scheduled URLs, or discovered "
+                "URLs when scheduling information is unavailable. "
+                "This is not the successful HTTP response rate."
+            ),
+            limitation=(
+                None
+                if coverage is not None
+                else "No reliable scheduled or discovered URL denominator was supplied."
+            ),
+            metric_type="derived",
         )
 
         status_values = []
@@ -1539,19 +1745,57 @@ class ChartDataBuilder:
             "findings"
         )
 
-        self._add_metric(
-            "total_findings",
-            "Total Findings",
-            len(findings) if findings is not None else None,
-            dataset=self.registry.actual_name(
-                "findings"
-            ),
-            limitation=(
-                None
-                if findings is not None
-                else "Findings dataset was not supplied."
-            ),
-        )
+        if findings is not None:
+
+            actionable_findings = [
+                finding
+                for finding in findings
+                if is_actionable_finding(finding)
+            ]
+
+            self._add_metric(
+                "total_findings",
+                "Confirmed Actionable SEO Issues",
+                len(actionable_findings),
+                dataset=self.registry.actual_name(
+                    "findings"
+                ),
+                description=(
+                    "Number of explicitly classified, evidence-backed "
+                    "actionable SEO findings."
+                ),
+                metric_type="confirmed_issue",
+            )
+
+            self._add_metric(
+                "total_analysis_records",
+                "Total Analysis Records",
+                len(findings),
+                dataset=self.registry.actual_name(
+                    "findings"
+                ),
+                description=(
+                    "All supplied analysis records, including informational "
+                    "observations and results with insufficient evidence."
+                ),
+                metric_type="observed",
+            )
+
+        else:
+
+            self._add_metric(
+                "total_findings",
+                "Confirmed Actionable SEO Issues",
+                None,
+                limitation="Findings dataset was not supplied.",
+            )
+
+            self._add_metric(
+                "total_analysis_records",
+                "Total Analysis Records",
+                None,
+                limitation="Findings dataset was not supplied.",
+            )
 
         diagnostics = self.registry.get(
             "diagnostics"
@@ -1742,9 +1986,15 @@ class ChartDataBuilder:
         if findings is None:
             return
 
+        actionable = [
+            finding
+            for finding in findings
+            if is_actionable_finding(finding)
+        ]
+
         counts = Counter()
 
-        for finding in findings:
+        for finding in actionable:
 
             severity = normalize_text(
                 get_field(
@@ -1753,12 +2003,13 @@ class ChartDataBuilder:
                 )
             ).casefold()
 
-            if not severity:
-                severity = "unknown"
-
             counts[severity] += 1
 
         if not counts:
+            self._add_limitation(
+                "SEO severity chart unavailable: "
+                "no evidence-backed actionable findings were supplied."
+            )
             return
 
         order = {
@@ -1781,7 +2032,7 @@ class ChartDataBuilder:
 
         self._add_chart(
             chart_id="issue_severity_distribution",
-            title="SEO Findings by Severity",
+            title="Confirmed SEO Issues by Severity",
             chart_type="bar",
             labels=[
                 item[0].title()
@@ -1795,10 +2046,10 @@ class ChartDataBuilder:
                 "findings"
             ),
             description=(
-                "Count of recorded findings grouped by their supplied severity. "
-                "This chart does not independently determine issue severity."
+                "Evidence-backed actionable SEO findings grouped "
+                "by their supplied severity."
             ),
-            metric_type="observed_classification",
+            metric_type="confirmed_issue",
         )
 
         for severity, count in ordered:
@@ -1810,7 +2061,7 @@ class ChartDataBuilder:
                 dataset=self.registry.actual_name(
                     "findings"
                 ),
-                metric_type="observed_classification",
+                metric_type="confirmed_issue",
             )
 
     # --------------------------------------------------------
@@ -1830,6 +2081,9 @@ class ChartDataBuilder:
 
         for finding in findings:
 
+            if not is_actionable_finding(finding):
+                continue
+
             category = normalize_text(
                 get_field(
                     finding,
@@ -1837,12 +2091,16 @@ class ChartDataBuilder:
                 )
             )
 
-            if not category:
-                category = "Uncategorized"
-
-            counts[category] += 1
+            if category:
+                counts[category] += 1
 
         if not counts:
+
+            self._add_limitation(
+                "SEO category chart unavailable: "
+                "no evidence-backed categorized issues were supplied."
+            )
+
             return
 
         ordered = sorted(
@@ -1855,7 +2113,7 @@ class ChartDataBuilder:
 
         self._add_chart(
             chart_id="findings_by_category",
-            title="SEO Findings by Category",
+            title="Confirmed SEO Issues by Category",
             chart_type="bar",
             labels=[
                 item[0]
@@ -1869,7 +2127,7 @@ class ChartDataBuilder:
                 "findings"
             ),
             description=(
-                f"Top {self.top_n} issue categories by recorded finding count."
+                f"Top {self.top_n} evidence-backed SEO issue categories."
             ),
             limitations=(
                 [
@@ -1878,6 +2136,7 @@ class ChartDataBuilder:
                 if len(ordered) > self.top_n
                 else []
             ),
+            metric_type="confirmed_issue",
         )
 
     # --------------------------------------------------------
@@ -2043,6 +2302,15 @@ class ChartDataBuilder:
     # --------------------------------------------------------
 
     def _build_link_summary(self) -> None:
+        """
+        Summarize internal and external link occurrences.
+
+        Canonical classification fields are is_internal,
+        is_external and scope.
+
+        link_type describes URL/link form and must never
+        be used to determine internal versus external scope.
+        """
 
         links = self.registry.get(
             "links"
@@ -2056,91 +2324,68 @@ class ChartDataBuilder:
             "external_links"
         )
 
+        internal_count = None
+        external_count = None
+        unknown_scope_count = None
+
         if internal is not None:
 
-            internal_count = len(
-                internal
-            )
-
-        elif links is not None:
-
-            internal_count = sum(
-                1
-                for link in links
-                if normalize_text(
-                    get_first_present(
-                        link,
-                        (
-                            "link_type",
-                            "scope",
-                            "classification",
-                        ),
-                    )
-                ).casefold() == "internal"
-            )
-
-            if not any(
-                normalize_text(
-                    get_first_present(
-                        link,
-                        (
-                            "link_type",
-                            "scope",
-                            "classification",
-                        ),
-                    )
-                )
-                for link in links
-            ):
-
-                internal_count = None
-
-        else:
-
-            internal_count = None
+            internal_count = len(internal)
 
         if external is not None:
 
-            external_count = len(
-                external
-            )
+            external_count = len(external)
 
-        elif links is not None:
+        if links is not None:
 
-            external_count = sum(
-                1
-                for link in links
-                if normalize_text(
-                    get_first_present(
-                        link,
-                        (
-                            "link_type",
-                            "scope",
-                            "classification",
-                        ),
+            if internal is None or external is None:
+
+                calculated_internal = 0
+                calculated_external = 0
+                calculated_unknown = 0
+
+                for link in links:
+
+                    is_internal = link.get(
+                        "is_internal"
                     )
-                ).casefold() == "external"
-            )
 
-            if not any(
-                normalize_text(
-                    get_first_present(
-                        link,
-                        (
-                            "link_type",
-                            "scope",
-                            "classification",
-                        ),
+                    is_external = link.get(
+                        "is_external"
                     )
+
+                    scope = normalize_text(
+                        link.get("scope")
+                    ).casefold()
+
+                    if is_internal is True or scope == "internal":
+
+                        calculated_internal += 1
+
+                    elif is_external is True or scope == "external":
+
+                        calculated_external += 1
+
+                    else:
+
+                        calculated_unknown += 1
+
+                if internal is None:
+                    internal_count = calculated_internal
+
+                if external is None:
+                    external_count = calculated_external
+
+                unknown_scope_count = calculated_unknown
+
+            else:
+
+                unknown_scope_count = max(
+                    0,
+                    len(links)
+                    - internal_count
+                    - external_count,
                 )
-                for link in links
-            ):
-
-                external_count = None
-
-        else:
-
-            external_count = None
 
         self._add_metric(
             "internal_links",
@@ -2174,6 +2419,15 @@ class ChartDataBuilder:
             ),
         )
 
+        self._add_metric(
+            "unknown_scope_links",
+            "Links with Unknown Scope",
+            unknown_scope_count,
+            dataset=self.registry.actual_name(
+                "links"
+            ),
+        )
+
         if (
             internal_count is not None
             and external_count is not None
@@ -2195,7 +2449,8 @@ class ChartDataBuilder:
                     "links"
                 ),
                 description=(
-                    "Distribution of classified internal and external link occurrences."
+                    "Distribution of classified internal and external "
+                    "link occurrences. Unknown scope is reported separately."
                 ),
             )
 
@@ -2204,6 +2459,12 @@ class ChartDataBuilder:
     # --------------------------------------------------------
 
     def _build_link_quality_summary(self) -> None:
+        """
+        Summarize link destination status only when it was observed.
+
+        Unknown or unobserved destinations are not classified
+        as broken links.
+        """
 
         links = self.registry.get(
             "links"
@@ -2213,31 +2474,59 @@ class ChartDataBuilder:
             return
 
         broken = 0
-
         redirecting = 0
-
         checked = 0
+        rate_limited = 0
+        blocked = 0
 
         for link in links:
 
-            status = safe_int(
-                get_first_present(
-                    link,
-                    (
-                        "destination_status",
-                        "target_status",
-                        "status_code",
-                        "http_status",
-                    ),
+            state = normalize_text(
+                link.get(
+                    "destination_status_state"
                 )
-            )
+            ).casefold()
+
+            if state in {
+                "unknown",
+                "not_observed",
+                "not_checked",
+                "not_requested",
+                "not_applicable",
+            }:
+                continue
+
+            raw_status = None
+
+            for field_name in (
+                "destination_status",
+                "target_status",
+                "status_code",
+                "http_status",
+            ):
+
+                value = link.get(field_name)
+
+                if value is not None:
+                    raw_status = value
+                    break
+
+            status = safe_int(raw_status)
 
             if status is None:
                 continue
 
             checked += 1
 
-            if status >= 400:
+            if status == 429:
+
+                rate_limited += 1
+
+            elif status in (401, 403):
+
+                blocked += 1
+
+            elif status >= 400:
 
                 broken += 1
 
@@ -2245,26 +2534,26 @@ class ChartDataBuilder:
 
                 redirecting += 1
 
+        dataset_name = self.registry.actual_name(
+            "links"
+        )
+
         self._add_metric(
             "checked_links",
-            "Links with Destination Status",
+            "Links with Observed Destination Status",
             checked,
-            dataset=self.registry.actual_name(
-                "links"
-            ),
+            dataset=dataset_name,
         )
 
         self._add_metric(
             "broken_links",
             "Broken Links",
             broken if checked else None,
-            dataset=self.registry.actual_name(
-                "links"
-            ),
+            dataset=dataset_name,
             limitation=(
                 None
                 if checked
-                else "Destination status data was not available for links."
+                else "No verified destination HTTP statuses were available."
             ),
         )
 
@@ -2272,14 +2561,21 @@ class ChartDataBuilder:
             "redirecting_links",
             "Redirecting Links",
             redirecting if checked else None,
-            dataset=self.registry.actual_name(
-                "links"
-            ),
-            limitation=(
-                None
-                if checked
-                else "Destination status data was not available for links."
-            ),
+            dataset=dataset_name,
+        )
+
+        self._add_metric(
+            "rate_limited_links",
+            "Rate-Limited Destinations",
+            rate_limited if checked else None,
+            dataset=dataset_name,
+        )
+
+        self._add_metric(
+            "blocked_links",
+            "Blocked Destinations",
+            blocked if checked else None,
+            dataset=dataset_name,
         )
 
     # --------------------------------------------------------

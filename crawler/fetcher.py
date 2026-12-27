@@ -178,7 +178,7 @@ def _positive_float(
     *,
     allow_zero: bool = False,
 ) -> float:
-    """Validate positive numeric settings."""
+    """Validate finite positive numeric settings."""
 
     if isinstance(value, bool):
         raise FetchConfigurationError(
@@ -193,11 +193,11 @@ def _positive_float(
             f"{name} must be numeric."
         ) from exc
 
-    if result < 0 or (
+    if not math.isfinite(result) or result < 0 or (
         result == 0 and not allow_zero
     ):
         raise FetchConfigurationError(
-            f"{name} must be positive."
+            f"{name} must be a finite positive number."
         )
 
     return result
@@ -551,6 +551,14 @@ class FetchResult:
             ),
             "error_category": self.error_category,
             "error_message": self.error_message,
+            "fetch_state": (
+                "fetch_failed"
+                if self.status_code is None
+                or self.status_code == 429
+                else "blocked"
+                if self.is_blocked
+                else "fetched"
+            ),
             "is_http_success": self.is_http_success,
             "is_blocked": self.is_blocked,
         }
@@ -971,7 +979,10 @@ class HTTPFetcher:
         self.connect_timeout = _positive_float(
             _setting(
                 self.settings,
-                "connect_timeout",
+                (
+                    "connect_timeout_seconds",
+                    "connect_timeout",
+                ),
                 DEFAULT_CONNECT_TIMEOUT,
             ),
             "connect_timeout",
@@ -981,6 +992,7 @@ class HTTPFetcher:
             _setting(
                 self.settings,
                 (
+                    "read_timeout_seconds",
                     "read_timeout",
                     "request_timeout",
                 ),
@@ -992,7 +1004,10 @@ class HTTPFetcher:
         self.write_timeout = _positive_float(
             _setting(
                 self.settings,
-                "write_timeout",
+                (
+                    "write_timeout_seconds",
+                    "write_timeout",
+                ),
                 DEFAULT_WRITE_TIMEOUT,
             ),
             "write_timeout",
@@ -1001,7 +1016,10 @@ class HTTPFetcher:
         self.pool_timeout = _positive_float(
             _setting(
                 self.settings,
-                "pool_timeout",
+                (
+                    "pool_timeout_seconds",
+                    "pool_timeout",
+                ),
                 DEFAULT_POOL_TIMEOUT,
             ),
             "pool_timeout",
@@ -1049,7 +1067,10 @@ class HTTPFetcher:
         self.retry_backoff_base = _positive_float(
             _setting(
                 self.settings,
-                "retry_backoff_base",
+                (
+                    "retry_backoff_seconds",
+                    "retry_backoff_base",
+                ),
                 DEFAULT_RETRY_BACKOFF_BASE,
             ),
             "retry_backoff_base",
@@ -1059,7 +1080,10 @@ class HTTPFetcher:
         self.retry_backoff_max = _positive_float(
             _setting(
                 self.settings,
-                "retry_backoff_max",
+                (
+                    "retry_max_backoff_seconds",
+                    "retry_backoff_max",
+                ),
                 DEFAULT_RETRY_BACKOFF_MAX,
             ),
             "retry_backoff_max",
@@ -1126,7 +1150,10 @@ class HTTPFetcher:
         self.verify_ssl = _strict_boolean(
             _setting(
                 self.settings,
-                "verify_ssl",
+                (
+                    "verify_tls",
+                    "verify_ssl",
+                ),
                 DEFAULT_VERIFY_SSL,
             ),
             "verify_ssl",
@@ -1145,11 +1172,15 @@ class HTTPFetcher:
         # Statistics
         # ----------------------------------------------------
 
-        self._statistics: dict[str, int] = {
+        self._statistics: dict[str, int | float] = {
             "requests_started": 0,
             "requests_completed": 0,
             "requests_failed": 0,
             "requests_retried": 0,
+            "http_status_retries": 0,
+            "retry_after_retries": 0,
+            "scheduled_retry_wait_ms": 0.0,
+            "http_429_responses": 0,
             "http_successes": 0,
             "http_errors": 0,
             "access_denied": 0,
@@ -1281,17 +1312,28 @@ class HTTPFetcher:
 
         return method.upper() in RETRYABLE_METHODS
 
-    def _can_retry_status(
+    async def _record_retry_metrics(
         self,
-        status_code: int,
-        method: str,
-    ) -> bool:
-        """Determine whether an HTTP response can be retried."""
+        delay: float,
+        *,
+        retry_after: float | None = None,
+        http_status_retry: bool = False,
+    ) -> None:
+        """Record retry counts and scheduled backoff time."""
 
-        return (
-            status_code in RETRYABLE_STATUSES
-            and self._can_retry_method(method)
-        )
+        async with self._statistics_lock:
+
+            self._statistics["requests_retried"] += 1
+
+            self._statistics["scheduled_retry_wait_ms"] += (
+                _milliseconds(delay)
+            )
+
+            if http_status_retry:
+                self._statistics["http_status_retries"] += 1
+
+            if retry_after is not None:
+                self._statistics["retry_after_retries"] += 1
 
     # ========================================================
     # RESPONSE BODY READING
@@ -1863,8 +1905,9 @@ class HTTPFetcher:
                         )
                     )
 
-                    async with self._statistics_lock:
-                        self._statistics["requests_retried"] += 1
+                    await self._record_retry_metrics(
+                        delay
+                    )
 
                     await asyncio.sleep(delay)
 
@@ -1969,6 +2012,9 @@ class HTTPFetcher:
             ):
                 self._statistics["http_errors"] += 1
 
+            if last_result.status_code == 429:
+                self._statistics["http_429_responses"] += 1
+
             if last_result.is_blocked:
                 self._statistics["access_denied"] += 1
 
@@ -2027,7 +2073,7 @@ class HTTPFetcher:
     # STATISTICS
     # ========================================================
 
-    def get_statistics(self) -> dict[str, int]:
+    def get_statistics(self) -> dict[str, int | float]:
         """Return a snapshot of HTTP fetching statistics."""
 
         return dict(self._statistics)

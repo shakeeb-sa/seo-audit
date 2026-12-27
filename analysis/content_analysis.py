@@ -989,12 +989,72 @@ def extract_content_record(
     max_content_chars: int = DEFAULT_MAX_CONTENT_CHARS,
 ) -> dict[str, Any]:
     """
-    Extract content-analysis inputs from a page record.
+    Extract reliable main-content inputs from page records.
 
-    Supports common field names used by extraction modules.
+    Supports:
+    - Direct page dictionaries and objects.
+    - PageDataResult dictionaries and objects.
+    - Nested source.content extraction results.
+    - Nested rendered.content extraction results.
 
-    Original values are preserved in the returned record.
+    Main content is preferred over visible text.
+    Navigation/footer-only text is never accepted as main content.
     """
+
+    # --------------------------------------------------------
+    # SAFE MAPPING CONVERSION
+    # --------------------------------------------------------
+
+    def as_mapping(value: Any) -> Mapping[str, Any]:
+
+        if isinstance(value, Mapping):
+            return value
+
+        converter = getattr(
+            value,
+            "to_dict",
+            None,
+        )
+
+        if callable(converter):
+
+            try:
+                converted = converter()
+
+                if isinstance(converted, Mapping):
+                    return converted
+
+            except Exception:
+                pass
+
+        return {}
+
+    # --------------------------------------------------------
+    # UNWRAP PAGEDATARESULT
+    # --------------------------------------------------------
+
+    wrapper = page
+
+    extraction_results = as_mapping(
+        get_value(
+            wrapper,
+            "extraction_results",
+            default={},
+        )
+    )
+
+    nested_page = get_value(
+        wrapper,
+        "page",
+        default=None,
+    )
+
+    if nested_page is not None:
+        page = nested_page
+
+    # --------------------------------------------------------
+    # PAGE IDENTITY
+    # --------------------------------------------------------
 
     page_id = get_value(
         page,
@@ -1011,22 +1071,133 @@ def extract_content_record(
         "url",
     )
 
+    # --------------------------------------------------------
+    # SOURCE AND RENDERED CONTENT EXTRACTION
+    # --------------------------------------------------------
+
+    source_results = as_mapping(
+        extraction_results.get(
+            "source",
+            {},
+        )
+    )
+
+    rendered_results = as_mapping(
+        extraction_results.get(
+            "rendered",
+            {},
+        )
+    )
+
+    source_content_data = as_mapping(
+        source_results.get(
+            "content",
+            {},
+        )
+    )
+
+    rendered_content_data = as_mapping(
+        rendered_results.get(
+            "content",
+            {},
+        )
+    )
+
+    source_content = as_mapping(
+        source_content_data.get(
+            "source",
+            {},
+        )
+    )
+
+    rendered_payload = rendered_content_data.get(
+        "rendered"
+    )
+
+    if rendered_payload is None:
+
+        rendered_payload = rendered_content_data.get(
+            "source",
+            {},
+        )
+
+    rendered_content = as_mapping(
+        rendered_payload
+    )
+
+    content_summary = as_mapping(
+        source_content_data.get(
+            "summary",
+            {},
+        )
+    )
+
+    # --------------------------------------------------------
+    # SELECT MAIN CONTENT
+    # --------------------------------------------------------
+
     content = get_value(
         page,
         "main_content",
         "main_content_text",
-        "visible_text",
-        "content_text",
-        "extracted_text",
-        "content",
+        "extracted_main_content",
     )
+
+    content_source = (
+        "page_record"
+        if normalize_text(content)
+        else None
+    )
+
+    selected_content_data = source_content
+
+    selected_summary = content_summary
+
+    if not normalize_text(content):
+
+        content = get_value(
+            source_content,
+            "main_content_text",
+            default=None,
+        )
+
+        if normalize_text(content):
+            content_source = "source_html"
+
+    # Use rendered main content only when source main content
+    # is unavailable or empty.
+    if not normalize_text(content):
+
+        content = get_value(
+            rendered_content,
+            "main_content_text",
+            default=None,
+        )
+
+        if normalize_text(content):
+
+            content_source = "rendered_html"
+
+            selected_content_data = rendered_content
+
+            selected_summary = as_mapping(
+                rendered_content_data.get(
+                    "summary",
+                    {},
+                )
+            )
+
+    # Do not fall back to visible_text, navigation, footer,
+    # sidebar or generic page content.
 
     if content is None:
         content = ""
 
-    original_content = str(
-        content
-    )
+    original_content = str(content)
+
+    # --------------------------------------------------------
+    # BOUNDED CONTENT
+    # --------------------------------------------------------
 
     was_truncated = (
         len(original_content) > max_content_chars
@@ -1035,6 +1206,10 @@ def extract_content_record(
     analysis_content = original_content[
         :max_content_chars
     ]
+
+    # --------------------------------------------------------
+    # HTML SIZE
+    # --------------------------------------------------------
 
     html_source = get_value(
         page,
@@ -1049,6 +1224,27 @@ def extract_content_record(
         "response_bytes",
         "body_bytes",
         "content_length_bytes",
+        default=None,
+    )
+
+    if html_bytes is None:
+
+        html_bytes = get_value(
+            selected_content_data,
+            "html_bytes",
+            default=None,
+        )
+
+    # --------------------------------------------------------
+    # LANGUAGE
+    # --------------------------------------------------------
+
+    language_data = as_mapping(
+        get_value(
+            selected_content_data,
+            "language",
+            default={},
+        )
     )
 
     language = get_value(
@@ -1056,32 +1252,220 @@ def extract_content_record(
         "language",
         "detected_language",
         "lang",
+        default=None,
     )
+
+    if language is None:
+
+        language = get_value(
+            language_data,
+            "detected_language",
+            "normalized_declared_language",
+            "declared_language",
+        )
+
+    if language is None:
+
+        language = get_value(
+            selected_summary,
+            "detected_language",
+            "declared_language",
+        )
+
+    # --------------------------------------------------------
+    # WORD COUNT
+    # --------------------------------------------------------
 
     supplied_word_count = safe_int(
         get_value(
             page,
+            "main_content_word_count",
             "word_count",
             "content_word_count",
+            default=None,
         )
     )
+
+    if supplied_word_count is None:
+
+        statistics = as_mapping(
+            get_value(
+                selected_content_data,
+                "main_content_statistics",
+                default={},
+            )
+        )
+
+        supplied_word_count = safe_int(
+            statistics.get("word_count")
+        )
+
+    if supplied_word_count is None:
+
+        supplied_word_count = safe_int(
+            get_value(
+                selected_summary,
+                "main_content_word_count",
+                default=None,
+            )
+        )
+
+    # --------------------------------------------------------
+    # CONTENT EXTRACTION CONFIDENCE
+    # --------------------------------------------------------
 
     extraction_confidence = safe_float(
         get_value(
             page,
             "extraction_confidence",
             "content_extraction_confidence",
+            default=None,
         )
     )
+
+    if extraction_confidence is None:
+
+        extraction_confidence = safe_float(
+            get_value(
+                selected_content_data,
+                "extraction_confidence",
+                default=None,
+            )
+        )
+
+    if extraction_confidence is None:
+
+        extraction_confidence = safe_float(
+            get_value(
+                selected_summary,
+                "extraction_confidence",
+                default=None,
+            )
+        )
+
+    # --------------------------------------------------------
+    # EXTRACTION STATUS
+    # --------------------------------------------------------
+
+    extraction_status = get_value(
+        source_content_data,
+        "status",
+        "extraction_status",
+        default=None,
+    )
+
+    # --------------------------------------------------------
+    # SPECIFIC UNAVAILABLE REASON
+    # --------------------------------------------------------
+
+    status_code = safe_int(
+        get_value(
+            page,
+            "status_code",
+            default=None,
+        )
+    )
+
+    content_type = get_value(
+        page,
+        "content_type",
+        default=None,
+    )
+
+    source_html_available = get_value(
+        page,
+        "source_html_available",
+        default=None,
+    )
+
+    rendered_dom_available = get_value(
+        page,
+        "rendered_dom_available",
+        default=None,
+    )
+
+    unavailable_reason = None
+
+    if not normalize_text(analysis_content):
+
+        if status_code in {401, 403, 429}:
+
+            unavailable_reason = (
+                f"Content extraction could not be verified because "
+                f"the page returned HTTP {status_code}."
+            )
+
+        elif status_code is not None and status_code >= 500:
+
+            unavailable_reason = (
+                f"The server returned HTTP {status_code}; "
+                "usable page content was not established."
+            )
+
+        elif (
+            content_type
+            and "html" not in str(content_type).lower()
+        ):
+
+            unavailable_reason = (
+                "The response content type was not HTML."
+            )
+
+        elif (
+            source_html_available is False
+            and rendered_dom_available is False
+        ):
+
+            unavailable_reason = (
+                "Neither source HTML nor rendered DOM was available."
+            )
+
+        elif extraction_status in {
+            "error",
+            "empty",
+            "skipped",
+        }:
+
+            unavailable_reason = (
+                f"The content extractor reported status: "
+                f"{extraction_status}."
+            )
+
+        elif (
+            source_html_available is True
+            or rendered_dom_available is True
+        ):
+
+            unavailable_reason = (
+                "HTML was available, but the content extractor "
+                "did not return usable main-content text. "
+                "Review content extraction diagnostics."
+            )
+
+        else:
+
+            unavailable_reason = (
+                "No main-content text was present in the "
+                "supplied page record."
+            )
+
+    # --------------------------------------------------------
+    # RESULT
+    # --------------------------------------------------------
 
     return {
         "page_id": str(page_id),
         "url": str(url) if url is not None else None,
         "content": analysis_content,
+        "content_source": content_source,
         "original_content_length": len(original_content),
         "content_truncated": was_truncated,
         "supplied_word_count": supplied_word_count,
-        "language": str(language) if language is not None else None,
+        "language": (
+            str(language)
+            if language is not None
+            else None
+        ),
         "html_source": (
             str(html_source)
             if html_source is not None
@@ -1089,6 +1473,8 @@ def extract_content_record(
         ),
         "html_bytes": safe_int(html_bytes),
         "extraction_confidence": extraction_confidence,
+        "extraction_status": extraction_status,
+        "content_unavailable_reason": unavailable_reason,
         "content_available": bool(
             normalize_text(analysis_content)
         ),
@@ -1384,37 +1770,63 @@ class ContentAnalyzer:
                 max_content_chars=self.max_content_chars,
             )
 
-            if record["page_id"] in seen_ids:
+            duplicate_page_id = (
+                record["page_id"] in seen_ids
+            )
+
+            if duplicate_page_id:
 
                 diagnostics.append(
                     {
                         "stage": "page_normalization",
-                        "severity": "warning",
+                        "severity": "error",
                         "page_id": record["page_id"],
+                        "url": record["url"],
                         "message": (
                             "Duplicate page ID encountered. "
-                            "Page-level results may be ambiguous."
+                            "Page-level metrics were retained, "
+                            "but this record was excluded from "
+                            "cross-page similarity comparisons."
                         ),
                     }
                 )
 
-            seen_ids.add(
-                record["page_id"]
-            )
+            else:
+
+                seen_ids.add(
+                    record["page_id"]
+                )
 
             if not record["content_available"]:
 
                 skipped_pages += 1
+
+                reason = (
+                    record.get(
+                        "content_unavailable_reason"
+                    )
+                    or "No usable main content was extracted."
+                )
 
                 diagnostics.append(
                     {
                         "stage": "content_analysis",
                         "severity": "warning",
                         "page_id": record["page_id"],
-                        "message": (
-                            "No usable extracted content was available. "
-                            "Content quality metrics were not calculated."
-                        ),
+                        "url": record["url"],
+                        "message": reason,
+                        "details": {
+                            "content_source": record.get(
+                                "content_source"
+                            ),
+                            "extraction_status": record.get(
+                                "extraction_status"
+                            ),
+                            "extraction_confidence": record.get(
+                                "extraction_confidence"
+                            ),
+                            "content_unavailable_reason": reason,
+                        },
                     }
                 )
 
@@ -1449,9 +1861,11 @@ class ContentAnalyzer:
                 result.to_dict()
             )
 
-            similarity_records.append(
-                record
-            )
+            if not duplicate_page_id:
+
+                similarity_records.append(
+                    record
+                )
 
         # ----------------------------------------------------
         # CROSS-PAGE SIMILARITY
@@ -2107,11 +2521,25 @@ class ContentAnalyzer:
 
         eligible = []
 
+        truncated_pages = 0
+
+        # ----------------------------------------------------
+        # BUILD ELIGIBLE CONTENT RECORDS
+        # ----------------------------------------------------
+
         for record in records:
 
             content = record["content"]
 
             if not normalize_text(content):
+                continue
+
+            # A truncated prefix is not a complete document.
+            # Exclude it from cross-page similarity.
+            if record.get("content_truncated"):
+
+                truncated_pages += 1
+
                 continue
 
             shingles = build_shingles(
@@ -2130,60 +2558,89 @@ class ContentAnalyzer:
                 }
             )
 
+        if truncated_pages:
+
+            diagnostics.append(
+                {
+                    "stage": "content_similarity",
+                    "severity": "warning",
+                    "message": (
+                        f"Similarity analysis excluded "
+                        f"{truncated_pages} pages because their "
+                        "available content was truncated. "
+                        "Complete-document similarity could not "
+                        "be established."
+                    ),
+                    "details": {
+                        "truncated_pages_excluded": truncated_pages,
+                    },
+                }
+            )
+
+        # ----------------------------------------------------
+        # MINIMUM PAGE REQUIREMENT
+        # ----------------------------------------------------
+
         if len(eligible) < 2:
             return [], diagnostics
 
+        # ----------------------------------------------------
+        # MAXIMUM PAGE SAFEGUARD
+        # ----------------------------------------------------
+
         if len(eligible) > self.max_similarity_pages:
+
+            total_possible_pairs = (
+                len(eligible)
+                * (len(eligible) - 1)
+                // 2
+            )
 
             diagnostics.append(
                 {
                     "stage": "content_similarity",
                     "severity": "warning",
                     "message": (
-                        f"Similarity analysis skipped: "
+                        f"Similarity analysis was skipped because "
                         f"{len(eligible)} eligible pages exceed "
                         f"the configured limit of "
-                        f"{self.max_similarity_pages}. "
-                        "Increase the limit or use a separate "
-                        "candidate-generation strategy."
+                        f"{self.max_similarity_pages}."
                     ),
+                    "details": {
+                        "eligible_pages": len(eligible),
+                        "total_possible_pairs": total_possible_pairs,
+                        "comparisons_checked": 0,
+                        "comparisons_skipped": total_possible_pairs,
+                        "coverage_incomplete": True,
+                    },
                 }
             )
 
             return [], diagnostics
 
-        pairs = list(
-            combinations(
-                eligible,
-                2,
-            )
+        # ----------------------------------------------------
+        # BOUNDED PAIR COMPARISON
+        # ----------------------------------------------------
+
+        total_possible_pairs = (
+            len(eligible)
+            * (len(eligible) - 1)
+            // 2
         )
-
-        incomplete = (
-            len(pairs) > self.max_similarity_pairs
-        )
-
-        if incomplete:
-
-            pairs = pairs[
-                :self.max_similarity_pairs
-            ]
-
-            diagnostics.append(
-                {
-                    "stage": "content_similarity",
-                    "severity": "warning",
-                    "message": (
-                        "Similarity comparison reached its configured "
-                        "pair limit. Results represent a bounded subset "
-                        "and must not be treated as exhaustive."
-                    ),
-                }
-            )
 
         results = []
 
-        for first, second in pairs:
+        comparisons_checked = 0
+
+        for first, second in combinations(
+            eligible,
+            2,
+        ):
+
+            if comparisons_checked >= self.max_similarity_pairs:
+                break
+
+            comparisons_checked += 1
 
             similarity = jaccard_similarity(
                 first["shingles"],
@@ -2211,16 +2668,60 @@ class ContentAnalyzer:
                 )
             )
 
+        # ----------------------------------------------------
+        # COMPARISON COVERAGE
+        # ----------------------------------------------------
+
+        comparisons_skipped = max(
+            0,
+            total_possible_pairs - comparisons_checked,
+        )
+
+        incomplete = comparisons_skipped > 0
+
+        if incomplete:
+
+            diagnostics.append(
+                {
+                    "stage": "content_similarity",
+                    "severity": "warning",
+                    "message": (
+                        "Similarity comparison reached its configured "
+                        "pair limit. Results represent a bounded subset "
+                        "and must not be treated as exhaustive."
+                    ),
+                    "details": {
+                        "total_possible_pairs": total_possible_pairs,
+                        "comparisons_checked": comparisons_checked,
+                        "comparisons_skipped": comparisons_skipped,
+                        "coverage_incomplete": True,
+                    },
+                }
+            )
+
+        # ----------------------------------------------------
+        # COMPARISON SUMMARY
+        # ----------------------------------------------------
+
         diagnostics.append(
             {
                 "stage": "content_similarity",
                 "severity": "info",
                 "message": (
-                    f"Examined {len(pairs)} page pairs and found "
-                    f"{len(results)} pairs at or above the configured "
-                    f"similarity threshold of "
+                    f"Examined {comparisons_checked} of "
+                    f"{total_possible_pairs} possible page pairs "
+                    f"and found {len(results)} pairs at or above "
+                    f"the configured similarity threshold of "
                     f"{self.similarity_threshold:.2f}."
                 ),
+                "details": {
+                    "total_possible_pairs": total_possible_pairs,
+                    "comparisons_checked": comparisons_checked,
+                    "comparisons_skipped": comparisons_skipped,
+                    "similarity_pairs_found": len(results),
+                    "coverage_incomplete": incomplete,
+                    "comparison_summary": True,
+                },
             }
         )
 
@@ -2345,6 +2846,57 @@ def summarize_content_analysis(
         "similarity_pairs_found": len(
             data.get(
                 "similarity_results",
+                [],
+            )
+        ),
+        "similarity_comparisons_checked": sum(
+            int(
+                item.get(
+                    "details",
+                    {},
+                ).get(
+                    "comparisons_checked",
+                    0,
+                ) or 0
+            )
+            for item in data.get(
+                "diagnostics",
+                [],
+            )
+            if (
+                isinstance(item, Mapping)
+                and isinstance(item.get("details"), Mapping)
+                and item["details"].get("comparison_summary")
+            )
+        ),
+        "similarity_comparisons_skipped": sum(
+            int(
+                item.get(
+                    "details",
+                    {},
+                ).get(
+                    "comparisons_skipped",
+                    0,
+                ) or 0
+            )
+            for item in data.get(
+                "diagnostics",
+                [],
+            )
+            if (
+                isinstance(item, Mapping)
+                and isinstance(item.get("details"), Mapping)
+                and item["details"].get("comparison_summary")
+            )
+        ),
+        "similarity_analysis_complete": not any(
+            (
+                isinstance(item, Mapping)
+                and isinstance(item.get("details"), Mapping)
+                and item["details"].get("coverage_incomplete") is True
+            )
+            for item in data.get(
+                "diagnostics",
                 [],
             )
         ),

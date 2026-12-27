@@ -52,6 +52,11 @@ from enum import Enum
 from threading import RLock
 from typing import Any, Iterable, Mapping, Sequence
 
+from domain.diagnostic import (
+    DiagnosticRecord as CanonicalDiagnosticRecord,
+    DiagnosticStatus,
+)
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -60,7 +65,7 @@ LOGGER = logging.getLogger(__name__)
 # CONSTANTS
 # ============================================================
 
-DIAGNOSTICS_SCHEMA_VERSION = "1.0"
+DIAGNOSTICS_SCHEMA_VERSION = "1.1"
 
 DEFAULT_MAX_DIAGNOSTICS = 500000
 
@@ -75,6 +80,7 @@ VALID_SEVERITIES = {
     "error",
     "warning",
     "info",
+    "unknown",
 }
 
 VALID_STATUSES = {
@@ -82,6 +88,15 @@ VALID_STATUSES = {
     "resolved",
     "ignored",
     "acknowledged",
+}
+
+VALID_OPERATION_OUTCOMES = {
+    "completed",
+    "failed",
+    "blocked",
+    "skipped",
+    "partial",
+    "unknown",
 }
 
 VALID_STAGES = {
@@ -193,15 +208,18 @@ class DiagnosticSeverity(str, Enum):
     ERROR = "error"
     WARNING = "warning"
     INFO = "info"
+    UNKNOWN = "unknown"
 
 
-class DiagnosticStatus(str, Enum):
-    """Diagnostic lifecycle states."""
+class DiagnosticOperationOutcome(str, Enum):
+    """Outcome of the operation that generated a diagnostic."""
 
-    OPEN = "open"
-    RESOLVED = "resolved"
-    IGNORED = "ignored"
-    ACKNOWLEDGED = "acknowledged"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    BLOCKED = "blocked"
+    SKIPPED = "skipped"
+    PARTIAL = "partial"
+    UNKNOWN = "unknown"
 
 
 class DiagnosticStage(str, Enum):
@@ -329,8 +347,14 @@ def normalize_category(
 def normalize_severity(
     value: Any,
     *,
-    default: str = "warning",
+    default: str = "unknown",
 ) -> str:
+    """
+    Normalize diagnostic severity without inventing certainty.
+
+    Unknown or unsupported severity values remain unknown unless
+    an explicit valid fallback is supplied.
+    """
 
     normalized = normalize_text(
         value
@@ -342,6 +366,10 @@ def normalize_severity(
         "medium": "warning",
         "low": "info",
         "notice": "info",
+        "informational": "info",
+        "n/a": "unknown",
+        "n.a.": "unknown",
+        "": "unknown",
     }
 
     normalized = aliases.get(
@@ -350,10 +378,71 @@ def normalize_severity(
     )
 
     if normalized not in VALID_SEVERITIES:
-        return default
+
+        fallback = normalize_text(
+            default
+        ).lower()
+
+        return (
+            fallback
+            if fallback in VALID_SEVERITIES
+            else "unknown"
+        )
 
     return normalized
 
+def normalize_operation_outcome(
+    value: Any,
+    *,
+    default: str = "unknown",
+) -> str:
+    """
+    Normalize the result of an operation.
+
+    Operation outcome is deliberately separate from
+    diagnostic severity and diagnostic lifecycle status.
+    """
+
+    normalized = normalize_text(
+        value
+    ).lower()
+
+    aliases = {
+        "success": "completed",
+        "succeeded": "completed",
+        "successful": "completed",
+        "complete": "completed",
+        "error": "failed",
+        "failure": "failed",
+        "unsuccessful": "failed",
+        "forbidden": "blocked",
+        "rate_limited": "blocked",
+        "rate limited": "blocked",
+        "not_run": "skipped",
+        "not executed": "skipped",
+        "incomplete": "partial",
+        "partially_completed": "partial",
+        "": "unknown",
+    }
+
+    normalized = aliases.get(
+        normalized,
+        normalized,
+    )
+
+    if normalized not in VALID_OPERATION_OUTCOMES:
+
+        fallback = normalize_text(
+            default
+        ).lower()
+
+        return (
+            fallback
+            if fallback in VALID_OPERATION_OUTCOMES
+            else "unknown"
+        )
+
+    return normalized
 
 def normalize_stage(
     value: Any,
@@ -712,6 +801,8 @@ class DiagnosticRecord:
 
     blocked: bool
 
+    operation_outcome: str = "unknown"
+
     details: dict[str, Any] = field(
         default_factory=dict
     )
@@ -729,6 +820,92 @@ class DiagnosticRecord:
         return json_safe(
             asdict(self)
         )
+
+
+def to_canonical_diagnostic(
+    record: DiagnosticRecord,
+    *,
+    audit_id: Any = None,
+) -> CanonicalDiagnosticRecord:
+    """
+    Convert an existing diagnostic dataclass into the
+    canonical Pydantic diagnostic model.
+
+    Preserves the original diagnostic information,
+    including occurrence counts and evidence.
+    """
+
+    return CanonicalDiagnosticRecord(
+        diagnostic_id=record.diagnostic_id,
+        audit_id=audit_id,
+        crawl_id=record.crawl_id,
+        page_id=record.page_id,
+        resource_id=record.resource_id,
+        url=record.url,
+        category=record.category,
+        code=record.code,
+        severity=record.severity,
+        status=record.status,
+        stage=record.stage,
+        title=record.title,
+        message=record.message,
+        source=record.source,
+        extractor=record.details.get("extractor"),
+        error_type=record.error_type,
+        first_seen_at=record.first_seen_at,
+        last_seen_at=record.last_seen_at,
+        occurrence_count=record.occurrence_count,
+        retryable=record.retryable,
+        partial=record.partial,
+        blocked=record.blocked,
+        operation_outcome=record.operation_outcome,
+        details=json_safe(record.details),
+        evidence=json_safe(record.evidence),
+        tags=list(record.tags),
+    )
+
+
+def to_canonical_diagnostic(
+    record: DiagnosticRecord,
+    *,
+    audit_id: Any = None,
+) -> CanonicalDiagnosticRecord:
+    """
+    Convert an existing diagnostic dataclass into the
+    canonical Pydantic diagnostic model.
+
+    Preserves the original diagnostic information,
+    including occurrence counts and evidence.
+    """
+
+    return CanonicalDiagnosticRecord(
+        diagnostic_id=record.diagnostic_id,
+        audit_id=audit_id,
+        crawl_id=record.crawl_id,
+        page_id=record.page_id,
+        resource_id=record.resource_id,
+        url=record.url,
+        category=record.category,
+        code=record.code,
+        severity=record.severity,
+        status=record.status,
+        stage=record.stage,
+        title=record.title,
+        message=record.message,
+        source=record.source,
+        extractor=record.details.get("extractor"),
+        error_type=record.error_type,
+        first_seen_at=record.first_seen_at,
+        last_seen_at=record.last_seen_at,
+        occurrence_count=record.occurrence_count,
+        retryable=record.retryable,
+        partial=record.partial,
+        blocked=record.blocked,
+        operation_outcome=record.operation_outcome,
+        details=json_safe(record.details),
+        evidence=json_safe(record.evidence),
+        tags=list(record.tags),
+    )
 
 
 @dataclass(slots=True)
@@ -759,6 +936,14 @@ class DiagnosticSummary:
 
     retryable: int
 
+    failed: int
+
+    skipped: int
+
+    completed: int
+
+    operation_unknown: int
+
     affected_pages: int
 
     affected_resources: int
@@ -770,6 +955,8 @@ class DiagnosticSummary:
     by_severity: dict[str, int]
 
     by_status: dict[str, int]
+
+    by_operation_outcome: dict[str, int]
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -815,6 +1002,7 @@ def build_diagnostic(
     retryable: bool | None = None,
     partial: bool = False,
     blocked: bool = False,
+    operation_outcome: str = "unknown",
     details: Mapping[str, Any] | None = None,
     evidence: Mapping[str, Any] | None = None,
     tags: Sequence[str] | None = None,
@@ -849,6 +1037,22 @@ def build_diagnostic(
     if clean_status not in VALID_STATUSES:
 
         clean_status = "open"
+
+    clean_operation_outcome = normalize_operation_outcome(
+        operation_outcome
+    )
+
+    # Explicit blocked/partial flags provide a safe fallback
+    # when older callers have not yet supplied an outcome.
+    if clean_operation_outcome == "unknown":
+
+        if blocked:
+
+            clean_operation_outcome = "blocked"
+
+        elif partial:
+
+            clean_operation_outcome = "partial"
 
     clean_code = (
         normalize_category(code)
@@ -916,6 +1120,7 @@ def build_diagnostic(
         retryable=retryable,
         partial=bool(partial),
         blocked=bool(blocked),
+        operation_outcome=clean_operation_outcome,
         details=json_safe(
             dict(details or {})
         ),
@@ -962,6 +1167,7 @@ def diagnostic_from_exception(
         crawl_id=crawl_id,
         source=source,
         retryable=retryable,
+        operation_outcome="failed",
         details=details,
         evidence={
             "exception_type": error_type,
@@ -1000,6 +1206,18 @@ def diagnostic_from_http(
         "rate_limited",
     }
 
+    if blocked:
+
+        operation_outcome = "blocked"
+
+    elif 400 <= status_code <= 599:
+
+        operation_outcome = "failed"
+
+    else:
+
+        operation_outcome = "unknown"
+
     message = (
         f"HTTP {status_code}"
         + (
@@ -1025,6 +1243,7 @@ def diagnostic_from_http(
             if status_code in (429, 500, 502, 503, 504)
             else False
         ),
+        operation_outcome=operation_outcome,
         details={
             "status_code": status_code,
             "reason": reason,
@@ -1096,11 +1315,18 @@ def diagnostic_from_extraction(
         ),
     )
 
-    if error:
+    if error or status in {
+        "error",
+        "failed",
+        "failure",
+    }:
 
         diagnostics.append(
             build_diagnostic(
-                message=str(error),
+                message=str(
+                    error
+                    or f"Extractor {extractor} reported status: {status}."
+                ),
                 category="extraction_failure",
                 severity="error",
                 stage="extraction",
@@ -1108,6 +1334,7 @@ def diagnostic_from_extraction(
                 page_id=page_id,
                 crawl_id=crawl_id,
                 source=source,
+                operation_outcome="failed",
                 details={
                     "extractor": extractor,
                     "result_status": status,
@@ -1135,6 +1362,7 @@ def diagnostic_from_extraction(
                 crawl_id=crawl_id,
                 source=source,
                 partial=True,
+                operation_outcome="partial",
                 details={
                     "extractor": extractor,
                     "result_status": status,
@@ -1164,7 +1392,12 @@ def diagnostic_from_extraction(
                 crawl_id=crawl_id,
                 source=source,
                 blocked=status == "blocked",
-                partial=True,
+                partial=status == "blocked",
+                operation_outcome=(
+                    "blocked"
+                    if status == "blocked"
+                    else "skipped"
+                ),
                 details={
                     "extractor": extractor,
                     "result_status": status,
@@ -1209,6 +1442,10 @@ def diagnostic_from_extraction(
                     page_id=page_id,
                     crawl_id=crawl_id,
                     source=source,
+                    operation_outcome=item.get(
+                        "operation_outcome",
+                        item.get("outcome", "unknown"),
+                    ),
                     details={
                         "extractor": extractor,
                         **dict(item),
@@ -1328,6 +1565,7 @@ class DiagnosticCollector:
         retryable: bool | None = None,
         partial: bool = False,
         blocked: bool = False,
+        operation_outcome: str = "unknown",
         details: Mapping[str, Any] | None = None,
         evidence: Mapping[str, Any] | None = None,
         tags: Sequence[str] | None = None,
@@ -1352,6 +1590,7 @@ class DiagnosticCollector:
             retryable=retryable,
             partial=partial,
             blocked=blocked,
+            operation_outcome=operation_outcome,
             details=details,
             evidence=evidence,
             tags=tags,
@@ -1441,7 +1680,36 @@ class DiagnosticCollector:
                 if existing.retryable is None:
                     existing.retryable = record.retryable
 
+                existing.operation_outcome = (
+                    self._highest_operation_outcome(
+                        existing.operation_outcome,
+                        record.operation_outcome,
+                    )
+                )
+
                 return existing
+
+            # When deduplication is disabled, preserve the new
+            # event using a separate stable identifier.
+            if existing is not None and not deduplicate:
+
+                original_id = record.diagnostic_id
+
+                record.diagnostic_id = stable_id(
+                    "diagnostic",
+                    original_id,
+                    record.first_seen_at,
+                    len(self._records),
+                    self._dropped_count,
+                )
+
+                while record.diagnostic_id in self._records:
+
+                    record.diagnostic_id = stable_id(
+                        "diagnostic",
+                        record.diagnostic_id,
+                        utc_now(),
+                    )
 
             if len(self._records) >= self.max_diagnostics:
 
@@ -1513,6 +1781,13 @@ class DiagnosticCollector:
             blocked=data.get(
                 "blocked",
                 False,
+            ),
+            operation_outcome=data.get(
+                "operation_outcome",
+                data.get(
+                    "outcome",
+                    "unknown",
+                ),
             ),
             details=data.get(
                 "details",
@@ -1825,6 +2100,7 @@ class DiagnosticCollector:
             page_id=page_id,
             source=source,
             partial=True,
+            operation_outcome="partial",
             details=details,
         )
 
@@ -1854,6 +2130,7 @@ class DiagnosticCollector:
             source=source,
             blocked=True,
             partial=True,
+            operation_outcome="blocked",
             details=details,
             tags=[
                 "access_boundary",
@@ -1953,15 +2230,32 @@ class DiagnosticCollector:
             "critical": 4,
         }
 
+    @staticmethod
+    def _highest_operation_outcome(
+        first: str,
+        second: str,
+    ) -> str:
+        """
+        Preserve the most consequential outcome when
+        identical diagnostic events are deduplicated.
+        """
+
+        priority = {
+            "unknown": 0,
+            "completed": 1,
+            "skipped": 2,
+            "partial": 3,
+            "blocked": 4,
+            "failed": 5,
+        }
+
+        first = normalize_operation_outcome(first)
+
+        second = normalize_operation_outcome(second)
+
         return max(
-            (
-                first,
-                second,
-            ),
-            key=lambda item: priority.get(
-                item,
-                0,
-            ),
+            (first, second),
+            key=lambda item: priority[item],
         )
 
     # --------------------------------------------------------
@@ -2141,49 +2435,89 @@ class DiagnosticCollector:
             for item in records
         )
 
+        # Count operation occurrences, not just unique
+        # diagnostic records. Deduplicated events retain
+        # their original occurrence_count.
+        operation_counts = Counter()
+
+        for item in records:
+
+            outcome = normalize_operation_outcome(
+                item.operation_outcome
+            )
+
+            try:
+
+                occurrences = max(
+                    1,
+                    int(item.occurrence_count),
+                )
+
+            except (
+                ValueError,
+                TypeError,
+            ):
+
+                occurrences = 1
+
+            operation_counts[outcome] += occurrences
+
         return DiagnosticSummary(
             total=len(records),
+
             critical=severity_counts["critical"],
             errors=severity_counts["error"],
             warnings=severity_counts["warning"],
             info=severity_counts["info"],
+
             open=status_counts["open"],
             resolved=status_counts["resolved"],
             ignored=status_counts["ignored"],
             acknowledged=status_counts["acknowledged"],
-            blocked=sum(
-                item.blocked
-                for item in records
-            ),
-            partial=sum(
-                item.partial
-                for item in records
-            ),
+
+            blocked=operation_counts["blocked"],
+            partial=operation_counts["partial"],
+
             retryable=sum(
                 item.retryable is True
                 for item in records
             ),
+
+            failed=operation_counts["failed"],
+            skipped=operation_counts["skipped"],
+            completed=operation_counts["completed"],
+            operation_unknown=operation_counts["unknown"],
+
             affected_pages=len({
                 item.page_id
                 for item in records
                 if item.page_id
             }),
+
             affected_resources=len({
                 item.resource_id
                 for item in records
                 if item.resource_id
             }),
+
             by_category=dict(
                 sorted(category_counts.items())
             ),
+
             by_stage=dict(
                 sorted(stage_counts.items())
             ),
+
             by_severity=dict(
                 sorted(severity_counts.items())
             ),
+
             by_status=dict(
                 sorted(status_counts.items())
+            ),
+
+            by_operation_outcome=dict(
+                sorted(operation_counts.items())
             ),
         )
 
@@ -2381,6 +2715,27 @@ class DiagnosticCollector:
             for item in self.all()
         ]
 
+    def to_canonical_records(
+        self,
+        *,
+        audit_id: Any = None,
+    ) -> list[CanonicalDiagnosticRecord]:
+        """
+        Return all collected diagnostics as canonical
+        Pydantic records.
+
+        The original to_records() method remains unchanged
+        for backward compatibility.
+        """
+
+        return [
+            to_canonical_diagnostic(
+                item,
+                audit_id=audit_id,
+            )
+            for item in self.all()
+        ]
+
     def to_dict(
         self,
     ) -> dict[str, Any]:
@@ -2500,13 +2855,16 @@ def diagnose_http_status(
 __all__ = [
     "DiagnosticSeverity",
     "DiagnosticStatus",
+    "DiagnosticOperationOutcome",
     "DiagnosticStage",
     "DiagnosticRecord",
+    "CanonicalDiagnosticRecord",
     "DiagnosticSummary",
     "DiagnosticIngestionResult",
     "DiagnosticCollector",
     "build_diagnostic",
     "create_diagnostic",
+    "to_canonical_diagnostic",
     "diagnostic_from_exception",
     "diagnostic_from_http",
     "diagnostic_from_extraction",
@@ -2515,6 +2873,7 @@ __all__ = [
     "infer_severity",
     "normalize_category",
     "normalize_severity",
+    "normalize_operation_outcome",
     "normalize_stage",
     "aggregate_diagnostics",
     "diagnose_http_status",
@@ -2523,4 +2882,5 @@ __all__ = [
     "utc_now",
     "DIAGNOSTICS_SCHEMA_VERSION",
     "DEFAULT_MAX_DIAGNOSTICS",
+    "VALID_OPERATION_OUTCOMES",
 ]

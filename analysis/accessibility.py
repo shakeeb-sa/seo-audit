@@ -1480,6 +1480,10 @@ class AccessibilityAnalyzer:
 
         manual_review_nodes = 0
 
+        # ----------------------------------------------------
+        # CONFIRMED VIOLATIONS
+        # ----------------------------------------------------
+
         for rule in violations:
 
             impact_counts[
@@ -1493,6 +1497,13 @@ class AccessibilityAnalyzer:
             affected_nodes += rule[
                 "node_count"
             ]
+
+        # ----------------------------------------------------
+        # MANUAL REVIEW REQUIREMENTS
+        # Include both violations and incomplete checks.
+        # ----------------------------------------------------
+
+        for rule in violations + incomplete:
 
             if rule["needs_manual_review"]:
                 manual_review_rules += 1
@@ -1623,8 +1634,9 @@ class AccessibilityAnalyzer:
                 context=measurement_context,
             )
 
-        # An empty object is not a valid completed axe result.
-        # The four standard categories must be present.
+        # ----------------------------------------------------
+        # VALIDATE AXE RESULT CATEGORIES
+        # ----------------------------------------------------
 
         missing_categories = [
             category
@@ -1632,15 +1644,31 @@ class AccessibilityAnalyzer:
             if category not in payload
         ]
 
-        if missing_categories:
+        malformed_categories = [
+            category
+            for category in AXE_RESULT_CATEGORIES
+            if (
+                category in payload
+                and not isinstance(
+                    payload[category],
+                    (list, tuple),
+                )
+            )
+        ]
+
+        if missing_categories or malformed_categories:
 
             self._add_diagnostic(
                 "incomplete_axe_payload",
                 "warning",
-                "The axe payload is missing one or more standard result categories.",
+                (
+                    "The axe payload is incomplete or contains "
+                    "invalid result categories."
+                ),
                 page_url=normalized_url,
                 evidence={
                     "missing_categories": missing_categories,
+                    "malformed_categories": malformed_categories,
                 },
             )
 
@@ -1668,7 +1696,10 @@ class AccessibilityAnalyzer:
 
         scan_status = (
             "partial"
-            if missing_categories
+            if (
+                missing_categories
+                or malformed_categories
+            )
             else "completed"
         )
 
@@ -1685,10 +1716,10 @@ class AccessibilityAnalyzer:
                 "One or more axe checks were incomplete and require manual review."
             )
 
-        if missing_categories:
+        if missing_categories or malformed_categories:
 
             limitations.append(
-                "The supplied axe payload was incomplete; missing categories must not be interpreted as zero findings."
+                "The supplied axe payload was incomplete or malformed; missing or invalid categories must not be interpreted as zero findings."
             )
 
         if not standards:

@@ -44,6 +44,7 @@ EXIT_SUCCESS = 0
 EXIT_FAILURE = 1
 EXIT_ARGUMENT_ERROR = 2
 EXIT_INTERRUPTED = 130
+_INTERRUPTION_REQUESTED = False
 
 MINIMUM_PYTHON = (3, 11)
 
@@ -116,9 +117,13 @@ def _termination_handler(
     """
     Convert a termination signal into a controlled interruption.
 
-    The CLI workflow is responsible for closing its own
-    asynchronous resources and logging handlers.
+    Preserve the interruption state even when the CLI workflow
+    catches KeyboardInterrupt internally.
     """
+
+    global _INTERRUPTION_REQUESTED
+
+    _INTERRUPTION_REQUESTED = True
 
     signal_name = (
         signal.Signals(signum).name
@@ -267,6 +272,10 @@ def run_application(
         Application exit code.
     """
 
+    global _INTERRUPTION_REQUESTED
+
+    _INTERRUPTION_REQUESTED = False
+
     try:
 
         validate_python_version()
@@ -290,6 +299,10 @@ def run_application(
         result = command_main(
             list(argv) if argv is not None else None
         )
+
+        if _INTERRUPTION_REQUESTED:
+
+            return EXIT_INTERRUPTED
 
         if result is None:
 

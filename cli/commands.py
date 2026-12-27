@@ -1379,12 +1379,56 @@ def _build_diagnostic_records(
     crawl_records: list[Any],
     workflow: CrawlWorkflow,
     analysis_errors: list[str],
+    scheduler_diagnostics: list[Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Consolidate crawl, extraction and analysis diagnostics."""
+    """Consolidate crawl, scheduler, extraction and analysis diagnostics."""
 
-    diagnostics = list(
-        workflow.diagnostics
-    )
+    diagnostics = [
+        _to_dict(item)
+        for item in workflow.diagnostics
+    ]
+
+    # --------------------------------------------------------
+    # Scheduler-level diagnostics
+    # --------------------------------------------------------
+
+    for item in scheduler_diagnostics or []:
+
+        converted = _to_dict(item)
+
+        message = converted.get("message")
+
+        if not message:
+            continue
+
+        diagnostics.append(
+            build_diagnostic(
+                message=str(message),
+                category=converted.get(
+                    "category",
+                    "crawl_scheduler",
+                ),
+                severity="warning",
+                stage="crawl",
+                url=converted.get("url"),
+                source="crawler.scheduler",
+                details={
+                    **(
+                        converted.get("details", {})
+                        if isinstance(
+                            converted.get("details"),
+                            Mapping,
+                        )
+                        else {}
+                    ),
+                    "timestamp": converted.get("timestamp"),
+                },
+            ).to_dict()
+        )
+
+    # --------------------------------------------------------
+    # Individual crawl records
+    # --------------------------------------------------------
 
     for record in crawl_records:
 
@@ -1421,6 +1465,10 @@ def _build_diagnostic_records(
             diagnostics.append(
                 _to_dict(item)
             )
+
+    # --------------------------------------------------------
+    # Analysis diagnostics
+    # --------------------------------------------------------
 
     for message in analysis_errors:
 
@@ -1777,6 +1825,37 @@ async def _execute_crawl(
             scheduler.records
         )
 
+        # ----------------------------------------------------
+        # ACCURATE CRAWL COMPLETION STATUS
+        # ----------------------------------------------------
+
+        status_counts = _value(
+            crawl_summary,
+            "status_counts",
+            default={},
+        )
+
+        if not isinstance(status_counts, Mapping):
+            status_counts = {}
+
+        scheduled_count = int(
+            _value(
+                crawl_summary,
+                "scheduled_count",
+                default=0,
+            ) or 0
+        )
+
+        recorded_count = sum(
+            int(count or 0)
+            for count in status_counts.values()
+        )
+
+        pending_count = max(
+            scheduled_count - recorded_count,
+            0,
+        )
+
         partial_data = (
             workflow.partial_data
             or bool(
@@ -1793,6 +1872,14 @@ async def _execute_crawl(
                     default=0,
                 )
             )
+            or pending_count > 0
+            or bool(
+                _value(
+                    crawl_summary,
+                    "stopped_by_request",
+                    default=False,
+                )
+            )
         )
 
         # ----------------------------------------------------
@@ -1803,6 +1890,7 @@ async def _execute_crawl(
             crawl_records,
             workflow,
             analysis_errors,
+            scheduler_diagnostics=scheduler.diagnostics,
         )
 
         _append_records(

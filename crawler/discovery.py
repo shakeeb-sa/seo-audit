@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import asyncio
 import gzip
+import io
 import json
 import re
 import time
@@ -622,7 +623,7 @@ class URLDiscovery:
         ] = {}
 
         # Stop further discovery requests to hosts that
-        # explicitly return HTTP 429 or HTTP 403.
+        # explicitly return HTTP 429 (rate limited).
         self._discovery_blocked_hosts: set[str] = set()
 
         self._shopify_enabled_for_run = False
@@ -650,7 +651,7 @@ class URLDiscovery:
         Enforce per-host spacing for discovery requests.
 
         Return False when discovery has been blocked
-        for the host after HTTP 429 or HTTP 403.
+        for the host after HTTP 429.
         """
 
         host = self._discovery_host_key(url)
@@ -699,10 +700,13 @@ class URLDiscovery:
     ) -> None:
         """
         Stop additional discovery requests to a host
-        after an explicit HTTP 429 or HTTP 403.
+        after an explicit HTTP 429 rate-limit response.
+
+        HTTP 403 is treated as a resource-level denial because
+        it does not prove that every discovery path is blocked.
         """
 
-        if status_code not in (403, 429):
+        if status_code != 429:
             return
 
         host = self._discovery_host_key(url)
@@ -713,9 +717,9 @@ class URLDiscovery:
             source,
             "discovery_host_blocked",
             (
-                f"Discovery stopped for this host after "
-                f"HTTP {status_code}. No additional discovery "
-                f"requests will be sent during this run."
+                "Discovery stopped for this host after HTTP 429. "
+                "No additional discovery requests will be sent "
+                "during this run."
             ),
             url=url,
             details={
@@ -1094,19 +1098,29 @@ class URLDiscovery:
         cls,
         root: ET.Element,
     ) -> list[str]:
-        """Extract loc values from sitemap XML."""
+        """Extract page or sitemap locations from sitemap XML."""
 
         locations = []
 
-        for element in root.iter():
+        for entry in root:
 
-            if cls._local_xml_name(element.tag) != "loc":
+            if cls._local_xml_name(entry.tag) not in {
+                "url",
+                "sitemap",
+            }:
                 continue
 
-            value = (element.text or "").strip()
+            for element in entry:
 
-            if value:
-                locations.append(value)
+                if cls._local_xml_name(element.tag) != "loc":
+                    continue
+
+                value = (element.text or "").strip()
+
+                if value:
+                    locations.append(value)
+
+                break
 
         return locations
 
@@ -1114,13 +1128,46 @@ class URLDiscovery:
     def _decode_sitemap(
         content: bytes,
         url: str,
+        *,
+        max_output_bytes: int,
     ) -> bytes:
-        """Decode gzip-compressed sitemap content when necessary."""
+        """Decode gzip content without exceeding the output size limit."""
 
         if content.startswith(b"\x1f\x8b") or url.lower().endswith(".gz"):
 
             try:
-                return gzip.decompress(content)
+                decompressed = bytearray()
+
+                with gzip.GzipFile(
+                    fileobj=io.BytesIO(content),
+                    mode="rb",
+                ) as stream:
+
+                    while True:
+
+                        remaining = (
+                            max_output_bytes - len(decompressed)
+                        )
+
+                        chunk = stream.read(
+                            min(64 * 1024, remaining + 1)
+                        )
+
+                        if not chunk:
+                            break
+
+                        decompressed.extend(chunk)
+
+                        if len(decompressed) > max_output_bytes:
+                            raise SitemapError(
+                                "Decompressed sitemap exceeds "
+                                "configured size limit."
+                            )
+
+                return bytes(decompressed)
+
+            except SitemapError:
+                raise
 
             except (OSError, EOFError) as exc:
                 raise SitemapError(
@@ -1167,6 +1214,7 @@ class URLDiscovery:
         raw = self._decode_sitemap(
             raw,
             sitemap_url,
+            max_output_bytes=self.max_sitemap_bytes,
         )
 
         if len(raw) > self.max_sitemap_bytes:
@@ -1456,7 +1504,7 @@ class URLDiscovery:
         page_url: str,
         *,
         depth: int,
-    ) -> list[DiscoveryResult]:
+    ) -> list[str]:
         """
         Discover internal links from supplied HTML.
 
@@ -1469,6 +1517,10 @@ class URLDiscovery:
             - HTML base href.
 
         External links are not registered for crawling.
+
+        ``depth`` is the depth assigned to each discovered link.
+        Only accepted normalized URL strings are returned so the
+        crawl scheduler can enqueue them directly.
 
         Every link occurrence is examined, while URLManager
         handles crawl identity and duplicate control.
@@ -1484,7 +1536,7 @@ class URLDiscovery:
                 "Link discovery depth must be a non-negative integer."
             )
 
-        results = []
+        results: list[str] = []
 
         try:
             soup = BeautifulSoup(
@@ -1567,7 +1619,7 @@ class URLDiscovery:
                 absolute_url,
                 source="internal_link",
                 parent_url=page_url,
-                depth=depth + 1,
+                depth=depth,
                 details={
                     "element": element.name,
                     "anchor_text": element.get_text(
@@ -1579,8 +1631,12 @@ class URLDiscovery:
                 },
             )
 
-            if result is not None:
-                results.append(result)
+            if (
+                result is not None
+                and result.accepted
+                and result.normalized_url
+            ):
+                results.append(result.normalized_url)
 
         return results
 

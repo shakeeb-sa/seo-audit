@@ -805,8 +805,20 @@ class URLManager:
         # Query parameter rules.
         # ----------------------------------------------------
 
+        self.query_parameter_case_sensitive = _as_bool(
+            _read_setting(
+                settings,
+                "query_parameter_case_sensitive",
+                DEFAULT_QUERY_PARAMETER_CASE_SENSITIVE,
+            ),
+            field_name="query_parameter_case_sensitive",
+        )
+
         self.query_allowlist = {
-            _normalise_parameter_name(item)
+            _normalise_parameter_name(
+                item,
+                case_sensitive=self.query_parameter_case_sensitive,
+            )
             for item in _as_list(
                 _read_setting(
                     settings,
@@ -821,7 +833,10 @@ class URLManager:
         }
 
         self.query_denylist = {
-            _normalise_parameter_name(item)
+            _normalise_parameter_name(
+                item,
+                case_sensitive=self.query_parameter_case_sensitive,
+            )
             for item in _as_list(
                 _read_setting(
                     settings,
@@ -1247,7 +1262,13 @@ class URLManager:
     ) -> tuple[str | None, dict[str, Any]]:
         """Apply configured query allowlist and denylist rules."""
 
-        names = self._parameter_names(url)
+        names = [
+            _normalise_parameter_name(
+                name,
+                case_sensitive=self.query_parameter_case_sensitive,
+            )
+            for name, _ in self._query_parameters(url)
+        ]
 
         denied = [
             name
@@ -1516,6 +1537,8 @@ class URLManager:
     def _check_traps(
         self,
         url: str,
+        *,
+        identity_url: str | None = None,
     ) -> tuple[str | None, dict[str, Any], list[str]]:
         """Evaluate URL against common crawl trap rules."""
 
@@ -1644,7 +1667,16 @@ class URLManager:
 
             current_count = self._path_query_variants[path_key]
 
-            if current_count >= self.max_path_query_variants:
+            with self._lock:
+                already_registered = (
+                    identity_url is not None
+                    and identity_url in self._records
+                )
+
+            if (
+                not already_registered
+                and current_count >= self.max_path_query_variants
+            ):
                 return (
                     "query_combination_limit",
                     {
@@ -1964,11 +1996,22 @@ class URLManager:
                 )
 
         # ----------------------------------------------------
+        # Deduplication identity.
+        # ----------------------------------------------------
+
+        identity_url = self._identity_url(
+            resolved_url
+        )
+
+        # ----------------------------------------------------
         # Crawl trap detection.
         # ----------------------------------------------------
 
         trap_reason, trap_details, warnings = (
-            self._check_traps(resolved_url)
+            self._check_traps(
+                resolved_url,
+                identity_url=identity_url,
+            )
         )
 
         if trap_reason:
@@ -1982,14 +2025,6 @@ class URLManager:
                 details=trap_details,
                 warnings=warnings,
             )
-
-        # ----------------------------------------------------
-        # Deduplication.
-        # ----------------------------------------------------
-
-        identity_url = self._identity_url(
-            resolved_url
-        )
 
         with self._lock:
 

@@ -37,6 +37,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import itertools
+import math
 import time
 
 from collections import Counter
@@ -62,6 +63,14 @@ DEFAULT_USER_AGENT = "SEO-Auditor"
 
 # Stop requesting a host after repeated rate limiting.
 DEFAULT_MAX_CONSECUTIVE_429 = 3
+
+# Adaptive concurrency settings.
+DEFAULT_ADAPTIVE_CONCURRENCY = True
+DEFAULT_CONCURRENCY_RECOVERY_SUCCESSES = 5
+
+# Never allow a malformed Retry-After header to block
+# a host for an unlimited amount of time.
+MAX_HOST_COOLDOWN_SECONDS = 300.0
 
 
 # ============================================================
@@ -391,10 +400,10 @@ def _non_negative_float(
             f"{name} must be numeric."
         ) from exc
 
-    if result < 0:
+    if not math.isfinite(result) or result < 0:
 
         raise SchedulerConfigurationError(
-            f"{name} cannot be negative."
+            f"{name} must be a finite non-negative number."
         )
 
     return result
@@ -487,10 +496,14 @@ class CrawlScheduler:
         self.concurrency = _positive_int(
             _get_setting(
                 self.settings,
-                ("concurrency", "max_concurrency"),
+                (
+                    "max_concurrent_requests",
+                    "concurrency",
+                    "max_concurrency",
+                ),
                 DEFAULT_CONCURRENCY,
             ),
-            "concurrency",
+            "max_concurrent_requests",
         )
 
         # ----------------------------------------------------
@@ -500,11 +513,21 @@ class CrawlScheduler:
         self.per_host_concurrency = _positive_int(
             _get_setting(
                 self.settings,
-                "per_host_concurrency",
+                (
+                    "max_concurrent_requests_per_host",
+                    "per_host_concurrency",
+                ),
                 DEFAULT_PER_HOST_CONCURRENCY,
             ),
-            "per_host_concurrency",
+            "max_concurrent_requests_per_host",
         )
+
+        if self.per_host_concurrency > self.concurrency:
+
+            raise SchedulerConfigurationError(
+                "max_concurrent_requests_per_host cannot exceed "
+                "max_concurrent_requests."
+            )
 
         # ----------------------------------------------------
         # Crawl limits
@@ -540,6 +563,7 @@ class CrawlScheduler:
             _get_setting(
                 self.settings,
                 (
+                    "per_host_delay_seconds",
                     "per_host_delay",
                     "host_min_interval",
                     "crawl_delay_seconds",
@@ -553,12 +577,36 @@ class CrawlScheduler:
         # Robots configuration
         # ----------------------------------------------------
 
+        respect_robots_setting = _get_setting(
+            self.settings,
+            "respect_robots",
+            None,
+        )
+
+        robots_policy = _get_setting(
+            self.settings,
+            "robots_policy",
+            None,
+        )
+
+        if respect_robots_setting is None and robots_policy is not None:
+
+            if not isinstance(robots_policy, str) or robots_policy.lower() not in {
+                "respect",
+                "ignore",
+            }:
+
+                raise SchedulerConfigurationError(
+                    "robots_policy must be 'respect' or 'ignore'."
+                )
+
+            respect_robots_setting = robots_policy.lower() == "respect"
+
+        if respect_robots_setting is None:
+            respect_robots_setting = DEFAULT_RESPECT_ROBOTS
+
         self.respect_robots = _as_bool(
-            _get_setting(
-                self.settings,
-                "respect_robots",
-                DEFAULT_RESPECT_ROBOTS,
-            ),
+            respect_robots_setting,
             "respect_robots",
         )
 
@@ -642,6 +690,29 @@ class CrawlScheduler:
         # Hosts paused for the remainder of this crawl
         # after repeated HTTP 429 responses.
         self._host_circuit_open: set[str] = set()
+
+        # ----------------------------------------------------
+        # Adaptive concurrency state
+        # ----------------------------------------------------
+
+        self.adaptive_concurrency = _as_bool(
+            _get_setting(
+                self.settings,
+                "adaptive_concurrency",
+                DEFAULT_ADAPTIVE_CONCURRENCY,
+            ),
+            "adaptive_concurrency",
+        )
+
+        self._effective_concurrency = self.concurrency
+
+        self._active_requests = 0
+
+        self._successful_response_streak = 0
+
+        self._concurrency_adjustments = 0
+
+        self._concurrency_condition = asyncio.Condition()
 
         self._stats_lock = asyncio.Lock()
 
@@ -953,10 +1024,67 @@ class CrawlScheduler:
 
     async def _check_scope(
         self,
-        url: str,
+        request: CrawlRequest,
     ) -> tuple[bool, str | None]:
-        """Ask F020 whether a URL is within crawl scope."""
+        """Use URLManager admission rules before fetching a URL."""
 
+        manager = self.url_manager
+
+        if manager is None:
+            return True, None
+
+        # URLManager's canonical admission API applies host scope,
+        # include/exclude patterns, query policy and crawl-trap checks.
+        add_url = getattr(manager, "add_url", None)
+
+        if callable(add_url):
+
+            try:
+
+                result = add_url(
+                    request.url,
+                    parent_url=request.discovered_from,
+                    depth=request.depth,
+                    source=request.discovery_source,
+                )
+
+                if inspect.isawaitable(result):
+                    result = await result
+
+            except Exception as exc:
+
+                return False, f"url_manager_error: {exc}"
+
+            if isinstance(result, Mapping):
+                status = str(result.get("status", "")).lower()
+                allowed_value = result.get("crawlable")
+                reason = result.get("reason")
+            else:
+                status = str(getattr(result, "status", "")).lower()
+                allowed_value = getattr(result, "crawlable", None)
+                reason = getattr(result, "reason", None)
+
+            # Discovery may already have registered this URL.
+            # Scheduler-level deduplication remains authoritative.
+            if status == "duplicate":
+                return True, "already_registered_by_url_manager"
+
+            if status == "visited":
+                return False, "already_visited_by_url_manager"
+
+            if allowed_value is not None:
+                allowed = bool(allowed_value)
+
+                return (
+                    allowed,
+                    str(reason) if reason is not None else (
+                        None if allowed else "URL manager rejected URL."
+                    ),
+                )
+
+            return False, "URL manager returned an unsupported admission decision."
+
+        # Compatibility with simpler policy adapters.
         result = await self._call_policy_method(
             (
                 "is_allowed",
@@ -964,11 +1092,11 @@ class CrawlScheduler:
                 "should_include",
                 "allows",
             ),
-            url,
+            request.url,
         )
 
         if result is None:
-            return True, None
+            return False, "url_manager_has_no_supported_admission_method"
 
         if isinstance(result, tuple):
 
@@ -1196,7 +1324,94 @@ class CrawlScheduler:
                     )
                 )
 
-            return self._host_semaphores[host]
+    async def _acquire_global_request_slot(self) -> None:
+        """Acquire a slot under the current adaptive concurrency limit."""
+
+        async with self._concurrency_condition:
+
+            await self._concurrency_condition.wait_for(
+                lambda: self._active_requests < self._effective_concurrency
+            )
+
+            self._active_requests += 1
+
+    async def _release_global_request_slot(self) -> None:
+        """Release a global request slot and wake waiting workers."""
+
+        async with self._concurrency_condition:
+
+            self._active_requests = max(
+                0,
+                self._active_requests - 1,
+            )
+
+            self._concurrency_condition.notify_all()
+
+    def _adjust_adaptive_concurrency(
+        self,
+        status_code: int,
+        host: str,
+        url: str,
+    ) -> None:
+        """Apply multiplicative decrease and gradual success recovery."""
+
+        if not self.adaptive_concurrency:
+            return
+
+        previous = self._effective_concurrency
+
+        if status_code == 429:
+
+            self._successful_response_streak = 0
+
+            self._effective_concurrency = max(
+                1,
+                self._effective_concurrency // 2,
+            )
+
+        elif 200 <= status_code < 400:
+
+            self._successful_response_streak += 1
+
+            if (
+                self._successful_response_streak
+                >= DEFAULT_CONCURRENCY_RECOVERY_SUCCESSES
+                and self._effective_concurrency < self.concurrency
+            ):
+
+                self._effective_concurrency += 1
+                self._successful_response_streak = 0
+
+        else:
+
+            self._successful_response_streak = 0
+
+        if self._effective_concurrency == previous:
+            return
+
+        self._concurrency_adjustments += 1
+
+        direction = (
+            "reduced"
+            if self._effective_concurrency < previous
+            else "increased"
+        )
+
+        self._add_diagnostic(
+            "adaptive_concurrency_changed",
+            (
+                f"Adaptive request concurrency {direction} from "
+                f"{previous} to {self._effective_concurrency}."
+            ),
+            url,
+            {
+                "host": host,
+                "status_code": status_code,
+                "previous_limit": previous,
+                "current_limit": self._effective_concurrency,
+                "configured_limit": self.concurrency,
+            },
+        )
 
     async def _wait_for_host_slot(
         self,
@@ -1297,7 +1512,18 @@ class CrawlScheduler:
 
         if status != 429:
             self._host_429_count[host] = 0
+            self._adjust_adaptive_concurrency(
+                status,
+                host,
+                url,
+            )
             return
+
+        self._adjust_adaptive_concurrency(
+            status,
+            host,
+            url,
+        )
 
         attempt = (
             self._host_429_count.get(host, 0) + 1
@@ -1324,8 +1550,12 @@ class CrawlScheduler:
 
         if retry_after is not None:
             try:
-                delay = max(0.0, float(retry_after))
-            except (TypeError, ValueError):
+                candidate_delay = float(retry_after)
+
+                if math.isfinite(candidate_delay):
+                    delay = max(0.0, candidate_delay)
+
+            except (TypeError, ValueError, OverflowError):
                 try:
                     retry_date = parsedate_to_datetime(
                         str(retry_after)
@@ -1336,13 +1566,13 @@ class CrawlScheduler:
                             tzinfo=timezone.utc
                         )
 
-                    delay = max(
-                        0.0,
-                        (
-                            retry_date
-                            - datetime.now(timezone.utc)
-                        ).total_seconds(),
-                    )
+                    candidate_delay = (
+                        retry_date - datetime.now(timezone.utc)
+                    ).total_seconds()
+
+                    if math.isfinite(candidate_delay):
+                        delay = max(0.0, candidate_delay)
+
                 except (
                     TypeError,
                     ValueError,
@@ -1355,6 +1585,11 @@ class CrawlScheduler:
                 120.0,
                 2.0 * (2 ** min(attempt - 1, 6)),
             )
+
+        delay = min(
+            MAX_HOST_COOLDOWN_SECONDS,
+            max(0.0, delay),
+        )
 
         self._host_cooldown_until[host] = max(
             self._host_cooldown_until.get(host, 0.0),
@@ -1472,9 +1707,59 @@ class CrawlScheduler:
 
         return result
 
-    # ========================================================
-    # PROCESS ONE URL
-    # ========================================================
+    async def _enqueue_discovered_item(
+        self,
+        item: Any,
+        parent_request: CrawlRequest,
+    ) -> bool:
+        """Normalize discovery result objects before queue admission."""
+
+        if isinstance(item, str):
+            discovered_url = item
+
+        elif isinstance(item, CrawlRequest):
+            discovered_url = item.url
+
+        elif isinstance(item, Mapping):
+
+            if item.get("accepted") is False:
+                return False
+
+            discovered_url = (
+                item.get("normalized_url")
+                or item.get("url")
+                or item.get("requested_url")
+            )
+
+        else:
+
+            if getattr(item, "accepted", True) is False:
+                return False
+
+            discovered_url = (
+                getattr(item, "normalized_url", None)
+                or getattr(item, "url", None)
+            )
+
+        if not isinstance(discovered_url, str) or not discovered_url.strip():
+
+            self._add_diagnostic(
+                "invalid_discovery_result",
+                "Link discovery returned an item without a usable URL.",
+                parent_request.url,
+                {
+                    "result_type": type(item).__name__,
+                },
+            )
+
+            return False
+
+        return await self.enqueue(
+            discovered_url,
+            depth=parent_request.depth + 1,
+            discovered_from=parent_request.url,
+            discovery_source="internal_link",
+        )
 
     async def _process_request(
         self,
@@ -1493,7 +1778,7 @@ class CrawlScheduler:
         # ----------------------------------------------------
 
         allowed, scope_reason = await self._check_scope(
-            request.url
+            request
         )
 
         if not allowed:
@@ -1581,21 +1866,61 @@ class CrawlScheduler:
 
                     return self._finish_record(record)
 
-                response = await self._fetch(request.url)
+                await self._acquire_global_request_slot()
 
-                self._apply_host_backoff(
-                    host,
-                    response,
-                    request.url,
-                )
+                try:
+
+                    response = await self._fetch(request.url)
+
+                    mark_visited = getattr(
+                        self.url_manager,
+                        "mark_visited",
+                        None,
+                    )
+
+                    if callable(mark_visited):
+
+                        try:
+
+                            marked = mark_visited(request.url)
+
+                            if inspect.isawaitable(marked):
+                                await marked
+
+                        except Exception as exc:
+
+                            self._add_diagnostic(
+                                "url_manager_visit_update_error",
+                                str(exc),
+                                request.url,
+                            )
+
+                    self._apply_host_backoff(
+                        host,
+                        response,
+                        request.url,
+                    )
+
+                finally:
+
+                    await self._release_global_request_slot()
 
             record.response = response
 
-            record.http_status = self._response_value(
+            raw_http_status = self._response_value(
                 response,
                 "status_code",
                 "status",
             )
+
+            try:
+                record.http_status = (
+                    int(raw_http_status)
+                    if raw_http_status is not None
+                    else None
+                )
+            except (TypeError, ValueError, OverflowError):
+                record.http_status = None
 
             record.final_url = self._response_value(
                 response,
@@ -1627,17 +1952,18 @@ class CrawlScheduler:
                     "The server returned HTTP 429 Too Many Requests."
                 )
 
-            elif (
-                record.http_status is None
-                and error_category
-            ):
+            elif record.http_status is None:
 
                 record.status = CrawlStatus.FAILED
 
-                record.error_category = str(error_category)
+                record.error_category = str(
+                    error_category or "missing_http_status"
+                )
 
                 record.error_message = str(
-                    error_message or error_category
+                    error_message
+                    or error_category
+                    or "Fetcher returned no valid HTTP status."
                 )
 
             else:
@@ -1695,9 +2021,12 @@ class CrawlScheduler:
 
                     if discovered:
 
-                        if isinstance(
-                            discovered,
-                            (str, CrawlRequest, Mapping),
+                        if (
+                            isinstance(
+                                discovered,
+                                (str, CrawlRequest, Mapping),
+                            )
+                            or hasattr(discovered, "normalized_url")
                         ):
 
                             discovered_items = [discovered]
@@ -1706,29 +2035,22 @@ class CrawlScheduler:
 
                             discovered_items = discovered
 
-                        if hasattr(
-                            discovered_items,
-                            "__aiter__",
-                        ):
+                        if hasattr(discovered_items, "__aiter__"):
 
                             async for item in discovered_items:
 
-                                await self.enqueue(
+                                await self._enqueue_discovered_item(
                                     item,
-                                    depth=request.depth + 1,
-                                    discovered_from=request.url,
-                                    discovery_source="internal_link",
+                                    request,
                                 )
 
                         else:
 
                             for item in discovered_items:
 
-                                await self.enqueue(
+                                await self._enqueue_discovered_item(
                                     item,
-                                    depth=request.depth + 1,
-                                    discovered_from=request.url,
-                                    discovery_source="internal_link",
+                                    request,
                                 )
 
                 except Exception as exc:
@@ -1883,21 +2205,31 @@ class CrawlScheduler:
         if self.on_progress is None:
             return
 
+        current_records = list(self._record_by_url.values())
+
         counts = Counter(
             record.status.value
-            for record in self._records
+            for record in current_records
         )
+
+        active_count = counts.get(CrawlStatus.FETCHING.value, 0)
+
+        pending_count = counts.get(CrawlStatus.PENDING.value, 0)
 
         payload = {
             "worker_id": worker_id,
             "scheduled": self._scheduled_count,
             "processed": len(self._records),
-            "pending": max(
-                self._scheduled_count - len(self._records),
-                0,
-            ),
+            "pending": pending_count,
+            "active": active_count,
+            "queued": self._queue.qsize(),
             "status_counts": dict(counts),
             "duplicate_count": self._duplicate_count,
+            "configured_concurrency": self.concurrency,
+            "effective_concurrency": self._effective_concurrency,
+            "active_requests": self._active_requests,
+            "adaptive_concurrency": self.adaptive_concurrency,
+            "concurrency_adjustments": self._concurrency_adjustments,
         }
 
         try:
@@ -2107,9 +2439,9 @@ class CrawlScheduler:
 
     @property
     def records(self) -> list[CrawlRecord]:
-        """Return a copy of crawl records."""
+        """Return a copy of all scheduled records, including live states."""
 
-        return list(self._records)
+        return list(self._record_by_url.values())
 
     @property
     def diagnostics(self) -> list[CrawlDiagnostic]:
@@ -2120,9 +2452,9 @@ class CrawlScheduler:
     @property
     def pending_count(self) -> int:
 
-        return max(
-            self._scheduled_count - len(self._records),
-            0,
+        return sum(
+            record.status == CrawlStatus.PENDING
+            for record in self._record_by_url.values()
         )
 
     def get_status_counts(self) -> dict[str, int]:
@@ -2131,7 +2463,7 @@ class CrawlScheduler:
         return dict(
             Counter(
                 record.status.value
-                for record in self._records
+                for record in self._record_by_url.values()
             )
         )
 
@@ -2145,9 +2477,19 @@ class CrawlScheduler:
             "scheduled": self._scheduled_count,
             "processed": len(self._records),
             "pending": self.pending_count,
+            "active": sum(
+                record.status == CrawlStatus.FETCHING
+                for record in self._record_by_url.values()
+            ),
+            "queued": self._queue.qsize(),
             "duplicate_count": self._duplicate_count,
             "status_counts": self.get_status_counts(),
             "diagnostics_count": len(self._diagnostics),
+            "configured_concurrency": self.concurrency,
+            "effective_concurrency": self._effective_concurrency,
+            "active_requests": self._active_requests,
+            "adaptive_concurrency": self.adaptive_concurrency,
+            "concurrency_adjustments": self._concurrency_adjustments,
         }
 
 

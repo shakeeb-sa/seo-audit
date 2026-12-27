@@ -45,6 +45,15 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Mapping, Sequence
 from urllib.parse import parse_qsl, urlsplit
 
+from domain.extraction import (
+    ExtractionDatasetRecord as CanonicalExtractionDatasetRecord,
+    ExtractionRunState,
+    ExtractionSource,
+    ExtractorExecutionRecord as CanonicalExtractorExecutionRecord,
+    ExtractorExecutionStatus,
+    PageExtractionRecord,
+)
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -761,6 +770,11 @@ class PageDataResult:
 
     summary: dict[str, Any]
 
+    # New canonical typed extraction record.
+    # Original fields above remain available for compatibility.
+
+    canonical_extraction: PageExtractionRecord | None = None
+
     def to_dict(self) -> dict[str, Any]:
 
         return {
@@ -778,6 +792,13 @@ class PageDataResult:
             ],
             "summary": json_safe(
                 self.summary
+            ),
+            "canonical_extraction": (
+                self.canonical_extraction.model_dump(
+                    mode="json"
+                )
+                if self.canonical_extraction is not None
+                else None
             ),
         }
 
@@ -1107,6 +1128,312 @@ def extract_result_diagnostics(
             })
 
     return normalized
+
+
+# ============================================================
+# CANONICAL EXTRACTION CONVERSION
+# ============================================================
+
+def canonical_run_state(value: Any) -> ExtractionRunState:
+    """Convert legacy extraction outcomes to canonical run states."""
+
+    status = str(value or "").strip().lower()
+
+    mapping = {
+        "complete": ExtractionRunState.COMPLETE,
+        "success": ExtractionRunState.COMPLETE,
+        "complete_with_diagnostics": (
+            ExtractionRunState.COMPLETE_WITH_DIAGNOSTICS
+        ),
+        "partial": ExtractionRunState.PARTIAL,
+        "error": ExtractionRunState.FAILED,
+        "failed": ExtractionRunState.FAILED,
+        "empty": ExtractionRunState.NOT_AVAILABLE,
+        "skipped": ExtractionRunState.NOT_CHECKED,
+        "not_available": ExtractionRunState.NOT_AVAILABLE,
+        "not_checked": ExtractionRunState.NOT_CHECKED,
+    }
+
+    return mapping.get(
+        status,
+        ExtractionRunState.NOT_CHECKED,
+    )
+
+
+def canonical_extractor_status(
+    value: Any,
+) -> ExtractorExecutionStatus:
+    """Convert legacy extractor statuses to canonical statuses."""
+
+    status = str(value or "").strip().lower()
+
+    mapping = {
+        "complete": ExtractorExecutionStatus.COMPLETE,
+        "success": ExtractorExecutionStatus.COMPLETE,
+        "complete_with_diagnostics": (
+            ExtractorExecutionStatus.COMPLETE_WITH_DIAGNOSTICS
+        ),
+        "partial": ExtractorExecutionStatus.PARTIAL,
+        "error": ExtractorExecutionStatus.ERROR,
+        "failed": ExtractorExecutionStatus.ERROR,
+        "skipped": ExtractorExecutionStatus.SKIPPED,
+        "empty": ExtractorExecutionStatus.NOT_AVAILABLE,
+        "not_available": ExtractorExecutionStatus.NOT_AVAILABLE,
+        "not_checked": ExtractorExecutionStatus.NOT_CHECKED,
+    }
+
+    return mapping.get(
+        status,
+        ExtractorExecutionStatus.NOT_CHECKED,
+    )
+
+
+def canonical_extraction_source(
+    value: Any,
+) -> ExtractionSource:
+    """Convert legacy HTML source names to canonical source types."""
+
+    source = str(value or "").strip().lower()
+
+    mapping = {
+        "source": ExtractionSource.SOURCE_HTML,
+        "source_html": ExtractionSource.SOURCE_HTML,
+        "rendered": ExtractionSource.RENDERED_HTML,
+        "rendered_html": ExtractionSource.RENDERED_HTML,
+        "http": ExtractionSource.HTTP_RESPONSE,
+        "browser": ExtractionSource.BROWSER,
+        "custom": ExtractionSource.CUSTOM,
+    }
+
+    return mapping.get(
+        source,
+        ExtractionSource.UNKNOWN,
+    )
+
+
+def build_canonical_extraction_record(
+    *,
+    page_id: str,
+    page_url: str,
+    extraction_results: Mapping[str, Any],
+    extractor_statuses: Sequence[ExtractorStatus],
+    extraction_status: str,
+    source_html_available: bool,
+    rendered_html_available: bool,
+    http_results: Mapping[str, Any] | None = None,
+    http_response_available: bool = False,
+    diagnostics: Sequence[Any] | None = None,
+    summary: Mapping[str, Any] | None = None,
+    metadata: Mapping[str, Any] | None = None,
+) -> PageExtractionRecord:
+    """
+    Build a canonical Pydantic extraction record.
+
+    Original extractor payloads and legacy coordinator results
+    are preserved. Unknown field-level states are not invented.
+    """
+
+    source_results = extraction_results.get(
+        "source",
+        {},
+    )
+
+    rendered_results = extraction_results.get(
+        "rendered",
+        {},
+    )
+
+    if not isinstance(source_results, Mapping):
+        source_results = {}
+
+    if not isinstance(rendered_results, Mapping):
+        rendered_results = {}
+
+    datasets = []
+
+    # --------------------------------------------------------
+    # Convert individual extraction datasets
+    # --------------------------------------------------------
+
+    for source_name, source_payloads in extraction_results.items():
+
+        if not isinstance(source_payloads, Mapping):
+            continue
+
+        canonical_source = canonical_extraction_source(
+            source_name
+        )
+
+        for extractor_name, raw_result in source_payloads.items():
+
+            if isinstance(raw_result, Mapping):
+
+                payload = dict(
+                    json_safe(raw_result)
+                )
+
+            else:
+
+                payload = {
+                    "result": json_safe(raw_result),
+                }
+
+            raw_diagnostics = payload.get(
+                "diagnostics",
+                [],
+            )
+
+            if not isinstance(raw_diagnostics, list):
+                raw_diagnostics = [raw_diagnostics]
+
+            normalized_diagnostics = []
+
+            for item in raw_diagnostics:
+
+                safe_item = json_safe(item)
+
+                if isinstance(safe_item, Mapping):
+                    normalized_diagnostics.append(
+                        dict(safe_item)
+                    )
+                else:
+                    normalized_diagnostics.append({
+                        "message": str(safe_item),
+                    })
+
+            try:
+                record_count = max(
+                    0,
+                    int(payload.get("record_count", 0)),
+                )
+            except (TypeError, ValueError):
+                record_count = 0
+
+            datasets.append(
+                CanonicalExtractionDatasetRecord(
+                    extractor=str(extractor_name),
+                    source=canonical_source,
+                    state=canonical_run_state(
+                        payload.get("status")
+                    ),
+                    data=payload,
+                    record_count=record_count,
+                    diagnostics=normalized_diagnostics,
+                )
+            )
+
+    # --------------------------------------------------------
+    # Convert individual extractor execution statuses
+    # --------------------------------------------------------
+
+    canonical_statuses = []
+
+    for item in extractor_statuses:
+
+        canonical_statuses.append(
+            CanonicalExtractorExecutionRecord(
+                extractor=item.extractor,
+                source=canonical_extraction_source(
+                    item.source
+                ),
+                status=canonical_extractor_status(
+                    item.status
+                ),
+                record_count=max(
+                    0,
+                    int(item.record_count or 0),
+                ),
+                diagnostic_count=max(
+                    0,
+                    int(item.diagnostic_count or 0),
+                ),
+                started_at=item.started_at,
+                completed_at=item.completed_at,
+                duration_ms=item.duration_ms,
+                error=item.error,
+            )
+        )
+
+    # --------------------------------------------------------
+    # Convert page-level diagnostics
+    # --------------------------------------------------------
+
+    canonical_diagnostics = []
+
+    for item in diagnostics or []:
+
+        if hasattr(item, "to_dict"):
+
+            canonical_diagnostics.append(
+                json_safe(item.to_dict())
+            )
+
+        elif isinstance(item, Mapping):
+
+            canonical_diagnostics.append(
+                dict(json_safe(item))
+            )
+
+        else:
+
+            canonical_diagnostics.append({
+                "message": str(item),
+            })
+
+    # --------------------------------------------------------
+    # Preserve custom extraction results separately
+    # --------------------------------------------------------
+
+    custom_results = {}
+
+    for source_name, source_payloads in (
+        ("source", source_results),
+        ("rendered", rendered_results),
+    ):
+
+        if "custom" in source_payloads:
+
+            custom_results[source_name] = json_safe(
+                source_payloads["custom"]
+            )
+
+    # --------------------------------------------------------
+    # Build canonical page extraction record
+    # --------------------------------------------------------
+
+    return PageExtractionRecord(
+        page_id=page_id,
+        page_url=page_url,
+        extraction_state=canonical_run_state(
+            extraction_status
+        ),
+        source_html_available=source_html_available,
+        rendered_html_available=rendered_html_available,
+        http_response_available=http_response_available,
+        source_results=dict(
+            json_safe(source_results)
+        ),
+        rendered_results=dict(
+            json_safe(rendered_results)
+        ),
+        http_results=dict(
+            json_safe(http_results or {})
+        ),
+        custom_results=custom_results,
+        extraction_results=dict(
+            json_safe(extraction_results)
+        ),
+        datasets=datasets,
+        extractor_statuses=canonical_statuses,
+        diagnostics=canonical_diagnostics,
+        summary=dict(
+            json_safe(summary or {})
+        ),
+        metadata=dict(
+            json_safe(metadata or {})
+        ),
+    )
+
 
 
 # ============================================================
@@ -2456,14 +2783,50 @@ class PageDataAssembler:
             ),
         }
 
+        canonical_extraction = build_canonical_extraction_record(
+            page_id=page_id,
+            page_url=effective_url,
+            extraction_results=extraction_results,
+            extractor_statuses=extractor_statuses,
+            extraction_status=extraction_status,
+            source_html_available=(
+                source_html_value is not None
+            ),
+            rendered_html_available=(
+                rendered_html_value is not None
+            ),
+            http_results=http,
+            diagnostics=diagnostics,
+            summary=summary,
+            metadata=extra_metadata,
+        )
+
+        canonical_extraction = build_canonical_extraction_record(
+            page_id=page_id,
+            page_url=effective_url,
+            extraction_results=extraction_results,
+            extractor_statuses=extractor_statuses,
+            extraction_status=extraction_status,
+            source_html_available=(
+                source_html_value is not None
+            ),
+            rendered_html_available=(
+                rendered_html_value is not None
+            ),
+            http_results=http,
+            diagnostics=diagnostics,
+            summary=summary,
+            metadata=extra_metadata,
+        )
+
         return PageDataResult(
             page=page_record,
             extraction_results=extraction_results,
             diagnostics=diagnostics,
             extractor_statuses=extractor_statuses,
             summary=summary,
+            canonical_extraction=canonical_extraction,
         )
-
 
 # ============================================================
 # CONVENIENCE FUNCTIONS

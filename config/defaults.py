@@ -1,6 +1,3 @@
-"""Default values for the SEO Auditor."""
-
-# Implementation will be added according to the project master plan.
 
 """
 SEO Auditor - Default Configuration
@@ -19,6 +16,7 @@ Responsibilities:
 These are application defaults, not user-specific overrides.
 Configuration loading and validation are handled by config/settings.py.
 """
+
 
 from pathlib import Path
 from typing import Final

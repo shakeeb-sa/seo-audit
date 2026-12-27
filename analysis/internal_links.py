@@ -507,7 +507,24 @@ def normalize_page_record(
     page: Any,
     index: int,
 ) -> dict[str, Any] | None:
-    """Convert an extracted page into a graph-ready record."""
+    """
+    Convert a direct page record or PageDataResult wrapper
+    into a graph-ready page record.
+    """
+
+    # --------------------------------------------------------
+    # UNWRAP PAGEDATARESULT
+    # --------------------------------------------------------
+
+    page = get_value(
+        page,
+        "page",
+        default=page,
+    )
+
+    # --------------------------------------------------------
+    # NORMALIZED URL
+    # --------------------------------------------------------
 
     raw_url = get_value(
         page,
@@ -528,6 +545,10 @@ def normalize_page_record(
     if not url:
         return None
 
+    # --------------------------------------------------------
+    # PAGE IDENTITY
+    # --------------------------------------------------------
+
     page_id = get_value(
         page,
         "page_id",
@@ -544,6 +565,10 @@ def normalize_page_record(
         ),
         default=0,
     )
+
+    # --------------------------------------------------------
+    # PAGE METRICS
+    # --------------------------------------------------------
 
     return {
         "page_id": str(page_id),
@@ -601,6 +626,301 @@ def normalize_link_record(
     *,
     base_url: str | None = None,
 ) -> dict[str, Any]:
+    """
+    Normalize one extracted link occurrence.
+
+    Preserve canonical scope and relationship fields
+    supplied by extraction/links.py.
+    """
+
+    # --------------------------------------------------------
+    # SOURCE URL
+    # --------------------------------------------------------
+
+    source = get_value(
+        link,
+        "source_url",
+        "source_page_url",
+        "page_url",
+        "source",
+    )
+
+    if not source:
+        source = base_url
+
+    source_url = (
+        normalize_url(
+            str(source)
+        )
+        if source
+        else None
+    )
+
+    # --------------------------------------------------------
+    # DESTINATION URL
+    # --------------------------------------------------------
+
+    destination = get_value(
+        link,
+        "normalized_url",
+        "destination_url",
+        "target_url",
+        "absolute_url",
+        "resolved_url",
+        "href",
+        "url",
+        "destination",
+    )
+
+    if isinstance(destination, Mapping):
+
+        destination = get_value(
+            destination,
+            "url",
+            "href",
+            "absolute_url",
+        )
+
+    destination_url = (
+        normalize_url(
+            str(destination),
+            base_url=source_url or base_url,
+        )
+        if destination
+        else None
+    )
+
+    raw_href = get_value(
+        link,
+        "raw_href",
+        "href",
+        "destination_url",
+        "target_url",
+        "url",
+    )
+
+    # --------------------------------------------------------
+    # RELATIONSHIP ATTRIBUTES
+    # --------------------------------------------------------
+
+    rel = normalize_rel(
+        get_value(
+            link,
+            "rel_tokens",
+            "rel",
+        )
+    )
+
+    raw_nofollow = get_value(
+        link,
+        "nofollow",
+        "is_nofollow",
+        default=None,
+    )
+
+    raw_sponsored = get_value(
+        link,
+        "sponsored",
+        "is_sponsored",
+        default=None,
+    )
+
+    raw_ugc = get_value(
+        link,
+        "ugc",
+        "is_ugc",
+        default=None,
+    )
+
+    is_nofollow = (
+        bool(raw_nofollow)
+        if raw_nofollow is not None
+        else "nofollow" in rel
+    )
+
+    is_sponsored = (
+        bool(raw_sponsored)
+        if raw_sponsored is not None
+        else "sponsored" in rel
+    )
+
+    is_ugc = (
+        bool(raw_ugc)
+        if raw_ugc is not None
+        else "ugc" in rel
+    )
+
+    # --------------------------------------------------------
+    # CANONICAL SCOPE
+    # --------------------------------------------------------
+
+    raw_scope = normalize_text(
+        get_value(
+            link,
+            "scope",
+            default="",
+        )
+    ).casefold()
+
+    raw_internal = get_value(
+        link,
+        "is_internal",
+        default=None,
+    )
+
+    raw_external = get_value(
+        link,
+        "is_external",
+        default=None,
+    )
+
+    if raw_scope in {
+        "internal",
+        "external",
+        "unknown",
+    }:
+
+        scope = raw_scope
+
+    elif raw_internal is True:
+
+        scope = "internal"
+
+    elif raw_external is True:
+
+        scope = "external"
+
+    elif (
+        raw_internal is False
+        and raw_external is False
+    ):
+
+        scope = "unknown"
+
+    else:
+
+        scope = None
+
+    if scope == "internal":
+
+        is_internal = True
+        is_external = False
+
+    elif scope == "external":
+
+        is_internal = False
+        is_external = True
+
+    elif scope == "unknown":
+
+        is_internal = None
+        is_external = None
+
+    else:
+
+        is_internal = None
+        is_external = None
+
+    # --------------------------------------------------------
+    # ANCHOR TEXT
+    # --------------------------------------------------------
+
+    anchor_text = normalize_text(
+        get_value(
+            link,
+            "anchor_text",
+            "raw_anchor_text",
+            "text",
+            "visible_text",
+            "label",
+            default="",
+        )
+    )
+
+    element_type = normalize_text(
+        get_value(
+            link,
+            "element_type",
+            "tag",
+            "tag_name",
+            default="a",
+        )
+    ).casefold()
+
+    target = normalize_text(
+        get_value(
+            link,
+            "target",
+        )
+    )
+
+    image_anchor = bool(
+        get_value(
+            link,
+            "image_anchor",
+            "is_image_anchor",
+            default=False,
+        )
+    )
+
+    # --------------------------------------------------------
+    # FOLLOW STATE
+    # --------------------------------------------------------
+
+    raw_follow = get_value(
+        link,
+        "follow",
+        "is_followed",
+        default=None,
+    )
+
+    is_followed = (
+        bool(raw_follow)
+        if raw_follow is not None
+        else not is_nofollow
+    )
+
+    # --------------------------------------------------------
+    # RESULT
+    # --------------------------------------------------------
+
+    return {
+        "link_id": str(
+            get_value(
+                link,
+                "link_id",
+                "id",
+                default=f"link_{index}",
+            )
+        ),
+        "source_page_id": get_value(
+            link,
+            "source_page_id",
+        ),
+        "source_url": source_url,
+        "destination_url": destination_url,
+        "raw_href": (
+            str(raw_href)
+            if raw_href is not None
+            else None
+        ),
+        "anchor_text": anchor_text,
+        "rel": sorted(rel),
+        "scope": scope,
+        "target": target or None,
+        "element_type": element_type or "unknown",
+        "is_nofollow": is_nofollow,
+        "is_sponsored": is_sponsored,
+        "is_ugc": is_ugc,
+        "is_image_anchor": image_anchor,
+        "is_internal": is_internal,
+        "is_external": is_external,
+        "is_followed": is_followed,
+        "is_self_link": False,
+        "destination_known": False,
+        "redirected_destination": None,
+        "source_record_index": index,
+    }
     """Normalize one extracted anchor occurrence."""
 
     source = get_value(
@@ -733,6 +1053,266 @@ def normalize_link_record(
         "source_record_index": index,
     }
 
+# ============================================================
+# EXTRACTED LINK RECORD ADAPTERS
+# ============================================================
+
+def _as_mapping(
+    value: Any,
+) -> Mapping[str, Any]:
+    """Convert mappings and supported result objects to mappings."""
+
+    if isinstance(value, Mapping):
+        return value
+
+    converter = getattr(
+        value,
+        "to_dict",
+        None,
+    )
+
+    if callable(converter):
+
+        try:
+
+            converted = converter()
+
+            if isinstance(converted, Mapping):
+                return converted
+
+        except Exception:
+            pass
+
+    return {}
+
+
+def _as_record_list(
+    value: Any,
+) -> list[Any]:
+    """Convert an iterable of records into a list safely."""
+
+    if isinstance(
+        value,
+        Iterable,
+    ) and not isinstance(
+        value,
+        (str, bytes, Mapping),
+    ):
+
+        return list(value)
+
+    return []
+
+
+def _extract_nested_link_records(
+    page: Any,
+) -> list[Any]:
+    """
+    Extract link occurrences from direct page fields or
+    nested PageDataResult extraction results.
+
+    Source HTML is preferred. Rendered links are used only
+    when source link observations are unavailable.
+    """
+
+    wrapper = page
+
+    page_payload = get_value(
+        wrapper,
+        "page",
+        default=wrapper,
+    )
+
+    page_url = get_value(
+        page_payload,
+        "final_url",
+        "normalized_url",
+        "url",
+        "requested_url",
+    )
+
+    # --------------------------------------------------------
+    # DIRECT LINK RECORDS
+    # --------------------------------------------------------
+
+    direct_links = get_value(
+        page_payload,
+        "links",
+        "link_records",
+        "anchors",
+        default=None,
+    )
+
+    if not _as_record_list(direct_links):
+
+        direct_links = get_value(
+            wrapper,
+            "links",
+            "link_records",
+            "anchors",
+            default=None,
+        )
+
+    records = _as_record_list(
+        direct_links
+    )
+
+    if records:
+        selected_records = records
+
+    else:
+
+        # ----------------------------------------------------
+        # PAGE EXTRACTION RESULTS
+        # ----------------------------------------------------
+
+        extraction_results = get_value(
+            wrapper,
+            "extraction_results",
+            default=None,
+        )
+
+        if not isinstance(
+            extraction_results,
+            Mapping,
+        ):
+
+            extraction_results = get_value(
+                page_payload,
+                "extraction_results",
+                default={},
+            )
+
+        extraction_results = _as_mapping(
+            extraction_results
+        )
+
+        selected_records = []
+
+        # Source representation has priority.
+        # Rendered representation is a fallback, not an
+        # additional copy of the same link occurrences.
+
+        for representation in (
+            "source",
+            "rendered",
+        ):
+
+            representation_data = _as_mapping(
+                extraction_results.get(
+                    representation,
+                    {},
+                )
+            )
+
+            link_result = representation_data.get(
+                "links"
+            )
+
+            if link_result is None:
+                continue
+
+            link_result_data = _as_mapping(
+                link_result
+            )
+
+            # ------------------------------------------------
+            # SOURCE LINKS
+            # ------------------------------------------------
+
+            source_data = _as_mapping(
+                link_result_data.get(
+                    "source",
+                    {},
+                )
+            )
+
+            candidate = _as_record_list(
+                source_data.get(
+                    "links",
+                    [],
+                )
+            )
+
+            # ------------------------------------------------
+            # RENDERED FALLBACK
+            # ------------------------------------------------
+
+            if not candidate:
+
+                rendered_data = _as_mapping(
+                    link_result_data.get(
+                        "rendered",
+                        {},
+                    )
+                )
+
+                candidate = _as_record_list(
+                    rendered_data.get(
+                        "links",
+                        [],
+                    )
+                )
+
+            # ------------------------------------------------
+            # DIRECT LINK RESULT FALLBACK
+            # ------------------------------------------------
+
+            if not candidate:
+
+                candidate = _as_record_list(
+                    link_result_data.get(
+                        "links",
+                        [],
+                    )
+                )
+
+            if candidate:
+
+                selected_records = candidate
+
+                break
+
+    # --------------------------------------------------------
+    # RESTORE SOURCE PAGE URL WHEN MISSING
+    # --------------------------------------------------------
+
+    output = []
+
+    for link in selected_records:
+
+        link_data = _as_mapping(
+            link
+        )
+
+        if link_data:
+
+            copied = dict(
+                link_data
+            )
+
+            if not any(
+                copied.get(key)
+                for key in (
+                    "source_url",
+                    "source_page_url",
+                    "page_url",
+                )
+            ):
+
+                copied["source_page_url"] = page_url
+
+            output.append(
+                copied
+            )
+
+        else:
+
+            output.append(
+                link
+            )
+
+    return output
 
 # ============================================================
 # REDIRECT RESOLUTION
@@ -896,6 +1476,8 @@ class InternalLinkAnalysisResult:
     diagnostics: list[dict[str, Any]]
 
     configuration: dict[str, Any]
+
+    unknown_scope_occurrences: int = 0
 
     schema_version: str = INTERNAL_LINK_SCHEMA_VERSION
 
@@ -1154,57 +1736,11 @@ class InternalLinkAnalyzer:
 
             for page in page_records:
 
-                nested_links = get_value(
-                    page,
-                    "links",
-                    "link_records",
-                    "anchors",
-                    default=[],
-                )
-
-                if isinstance(
-                    nested_links,
-                    Iterable,
-                ) and not isinstance(
-                    nested_links,
-                    (str, bytes, Mapping),
-                ):
-
-                    page_url = get_value(
-                        page,
-                        "final_url",
-                        "normalized_url",
-                        "url",
-                        "requested_url",
+                link_records.extend(
+                    _extract_nested_link_records(
+                        page
                     )
-
-                    for link in nested_links:
-
-                        if isinstance(link, Mapping):
-
-                            copied = dict(link)
-
-                            copied.setdefault(
-                                "source_url",
-                                page_url,
-                            )
-
-                            link_records.append(
-                                copied
-                            )
-
-                        else:
-
-                            link_records.append(
-                                {
-                                    "source_url": page_url,
-                                    "href": get_value(
-                                        link,
-                                        "href",
-                                        "url",
-                                    ),
-                                }
-                            )
+                )
 
         else:
 
@@ -1286,6 +1822,18 @@ class InternalLinkAnalyzer:
             page_id_by_url[url] = normalized[
                 "page_id"
             ]
+        # ----------------------------------------------------
+        # PAGE ID TO URL LOOKUP
+        # ----------------------------------------------------
+
+        page_url_by_id = {}
+
+        for page in normalized_pages:
+
+            page_url_by_id.setdefault(
+                page["page_id"],
+                page["url"],
+            )            
 
         # ----------------------------------------------------
         # DETERMINE SITE HOSTS
@@ -1358,9 +1906,23 @@ class InternalLinkAnalyzer:
             start=1,
         ):
 
+            source_page_id = get_value(
+                link,
+                "source_page_id",
+            )
+
+            source_page_url = (
+                page_url_by_id.get(
+                    str(source_page_id)
+                )
+                if source_page_id is not None
+                else None
+            )
+
             record = normalize_link_record(
                 link,
                 index,
+                base_url=source_page_url,
             )
 
             source = record[
@@ -1471,12 +2033,58 @@ class InternalLinkAnalyzer:
 
                 destination = final_url
 
-            # Internal/external classification.
-            record["is_internal"] = is_internal_url(
-                destination,
-                self.allowed_hosts,
-                include_subdomains=self.include_subdomains,
+            # ------------------------------------------------
+            # INTERNAL / EXTERNAL / UNKNOWN CLASSIFICATION
+            # ------------------------------------------------
+
+            scope = record.get(
+                "scope"
             )
+
+            if scope not in {
+                "internal",
+                "external",
+                "unknown",
+            }:
+
+                # No trustworthy extraction classification
+                # was supplied. Infer scope from the configured
+                # website hosts.
+
+                inferred_internal = is_internal_url(
+                    destination,
+                    self.allowed_hosts,
+                    include_subdomains=self.include_subdomains,
+                )
+
+                if inferred_internal:
+
+                    scope = "internal"
+
+                else:
+
+                    scope = "external"
+
+            if scope == "internal":
+
+                record["is_internal"] = True
+                record["is_external"] = False
+
+            elif scope == "external":
+
+                record["is_internal"] = False
+                record["is_external"] = True
+
+            else:
+
+                record["is_internal"] = None
+                record["is_external"] = None
+
+            record["scope"] = scope
+
+            # ------------------------------------------------
+            # LINK RELATIONSHIPS
+            # ------------------------------------------------
 
             record["is_self_link"] = (
                 source == destination
@@ -1486,10 +2094,28 @@ class InternalLinkAnalyzer:
                 destination in page_by_url
             )
 
-            record["is_followed"] = (
-                not record["is_nofollow"]
-                and not record["is_sponsored"]
-            )
+            # ------------------------------------------------
+            # INTERNAL DESTINATION DIAGNOSTICS
+            # ------------------------------------------------
+
+            if (
+                record["is_internal"] is True
+                and not record["destination_known"]
+            ):
+
+                self._add_diagnostic(
+                    "uncrawled_internal_destination",
+                    "info",
+                    (
+                        "Internal link points to a destination "
+                        "that has no matching page record."
+                    ),
+                    page_url=source,
+                    link_id=record["link_id"],
+                    evidence={
+                        "destination_url": destination,
+                    },
+                )
 
             if (
                 record["is_internal"]
@@ -1582,19 +2208,26 @@ class InternalLinkAnalyzer:
         # GRAPH SUMMARY
         # ----------------------------------------------------
 
+        # ----------------------------------------------------
+        # LINK SCOPE COUNTS
+        # ----------------------------------------------------
+
         internal_count = sum(
             1
             for item in normalized_links
-            if item["is_internal"]
+            if item["is_internal"] is True
         )
 
         external_count = sum(
             1
             for item in normalized_links
-            if (
-                item["destination_url"]
-                and not item["is_internal"]
-            )
+            if item["is_external"] is True
+        )
+
+        unknown_scope_count = sum(
+            1
+            for item in normalized_links
+            if item["scope"] == "unknown"
         )
 
         invalid_count = sum(
@@ -1617,6 +2250,7 @@ class InternalLinkAnalyzer:
             "unique_internal_edges": unique_edges,
             "internal_link_occurrences": internal_count,
             "external_link_occurrences": external_count,
+            "unknown_scope_occurrences": unknown_scope_count,
             "invalid_link_occurrences": invalid_count,
             "orphan_candidate_count": len(
                 orphan_candidates
@@ -1642,6 +2276,7 @@ class InternalLinkAnalyzer:
             internal_link_occurrences=internal_count,
             external_link_occurrences=external_count,
             invalid_link_occurrences=invalid_count,
+            unknown_scope_occurrences=unknown_scope_count,
             unique_internal_edges=unique_edges,
             seed_urls=sorted(seeds),
             page_metrics=page_metrics,
@@ -2252,6 +2887,16 @@ def summarize_internal_links(
         "external_link_occurrences": data.get(
             "external_link_occurrences",
             0,
+        ),
+                "unknown_scope_occurrences": data.get(
+            "unknown_scope_occurrences",
+            data.get(
+                "graph_summary",
+                {},
+            ).get(
+                "unknown_scope_occurrences",
+                0,
+            ),
         ),
         "unique_internal_edges": data.get(
             "unique_internal_edges",

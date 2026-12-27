@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import math
 import time
 
 from dataclasses import asdict, dataclass, field
@@ -72,9 +73,16 @@ DEFAULT_LOCALE = "en-US"
 
 DEFAULT_USER_AGENT = "SEO-Auditor"
 
-DEFAULT_MAX_OBSERVED_REQUESTS = 0
+# Browser evidence is bounded by default to prevent unbounded result growth.
+DEFAULT_MAX_OBSERVED_REQUESTS = 5000
 
-DEFAULT_MAX_CONSOLE_MESSAGES = 0
+DEFAULT_MAX_CONSOLE_MESSAGES = 500
+
+DEFAULT_MAX_RENDERED_DOM_BYTES = 5 * 1024 * 1024
+
+MAX_BROWSER_TIMEOUT_MS = 120000
+
+MAX_POST_LOAD_WAIT_MS = 10000
 
 
 # ============================================================
@@ -193,7 +201,7 @@ def validate_timeout(
     value: Any,
     name: str,
 ) -> float:
-    """Validate timeout configuration in milliseconds."""
+    """Validate a finite timeout in milliseconds."""
 
     if isinstance(value, bool):
 
@@ -211,10 +219,45 @@ def validate_timeout(
             f"{name} must be numeric."
         ) from exc
 
-    if result <= 0:
+    if (
+        not math.isfinite(result)
+        or result <= 0
+        or result > MAX_BROWSER_TIMEOUT_MS
+    ):
 
         raise RendererConfigurationError(
-            f"{name} must be greater than zero."
+            f"{name} must be greater than zero and no more than "
+            f"{MAX_BROWSER_TIMEOUT_MS} milliseconds."
+        )
+
+    return result
+
+def validate_positive_float(
+    value: Any,
+    name: str,
+) -> float:
+    """Validate a finite positive floating-point setting."""
+
+    if isinstance(value, bool):
+
+        raise RendererConfigurationError(
+            f"{name} must be numeric."
+        )
+
+    try:
+
+        result = float(value)
+
+    except (TypeError, ValueError) as exc:
+
+        raise RendererConfigurationError(
+            f"{name} must be numeric."
+        ) from exc
+
+    if not math.isfinite(result) or result <= 0:
+
+        raise RendererConfigurationError(
+            f"{name} must be a finite number greater than zero."
         )
 
     return result
@@ -270,6 +313,29 @@ def safe_value(value: Any) -> Any:
         return value
 
     return str(value)
+
+def _truncate_utf8(
+    value: str,
+    max_bytes: int,
+) -> tuple[str, int, bool]:
+    """Limit stored UTF-8 text without returning a broken code point."""
+
+    encoded = value.encode(
+        "utf-8",
+        errors="replace",
+    )
+
+    actual_bytes = len(encoded)
+
+    if actual_bytes <= max_bytes:
+        return value, actual_bytes, False
+
+    truncated = encoded[:max_bytes].decode(
+        "utf-8",
+        errors="ignore",
+    )
+
+    return truncated, actual_bytes, True
 
 
 # ============================================================
@@ -479,6 +545,10 @@ class RenderResult:
         default_factory=list
     )
 
+    render_profile: dict[str, Any] = field(
+        default_factory=dict
+    )
+
     error_category: str | None = None
 
     error_message: str | None = None
@@ -555,7 +625,10 @@ class BrowserRenderer:
             browser_type
             or get_setting(
                 self.settings,
-                "browser_type",
+                (
+                    "browser",
+                    "browser_type",
+                ),
                 DEFAULT_BROWSER,
             )
         ).lower()
@@ -602,18 +675,36 @@ class BrowserRenderer:
         # Timeouts
         # ----------------------------------------------------
 
-        self.navigation_timeout = validate_timeout(
-            get_setting(
-                self.settings,
-                (
-                    "render_timeout",
-                    "navigation_timeout",
-                    "browser_timeout",
-                ),
-                DEFAULT_NAVIGATION_TIMEOUT,
-            ),
-            "navigation_timeout",
+        browser_timeout_seconds = get_setting(
+            self.settings,
+            "browser_timeout_seconds",
+            None,
         )
+
+        if browser_timeout_seconds is not None:
+
+            self.navigation_timeout = validate_timeout(
+                validate_positive_float(
+                    browser_timeout_seconds,
+                    "browser_timeout_seconds",
+                ) * 1000,
+                "navigation_timeout",
+            )
+
+        else:
+
+            self.navigation_timeout = validate_timeout(
+                get_setting(
+                    self.settings,
+                    (
+                        "render_timeout",
+                        "navigation_timeout",
+                        "browser_timeout",
+                    ),
+                    DEFAULT_NAVIGATION_TIMEOUT,
+                ),
+                "navigation_timeout",
+            )
 
         self.readiness_timeout = validate_timeout(
             get_setting(
@@ -631,7 +722,10 @@ class BrowserRenderer:
         self.wait_until = str(
             get_setting(
                 self.settings,
-                "wait_until",
+                (
+                    "navigation_wait_until",
+                    "wait_until",
+                ),
                 DEFAULT_WAIT_UNTIL,
             )
         ).lower()
@@ -657,6 +751,13 @@ class BrowserRenderer:
             "post_load_wait_ms",
             allow_zero=True,
         )
+
+        if self.post_load_wait_ms > MAX_POST_LOAD_WAIT_MS:
+
+            raise RendererConfigurationError(
+                f"post_load_wait_ms cannot exceed "
+                f"{MAX_POST_LOAD_WAIT_MS} milliseconds."
+            )
 
         self.ready_selector = get_setting(
             self.settings,
@@ -689,6 +790,15 @@ class BrowserRenderer:
             "viewport_height",
         )
 
+        self.device_scale_factor = validate_positive_float(
+            get_setting(
+                self.settings,
+                "device_scale_factor",
+                1.0,
+            ),
+            "device_scale_factor",
+        )
+
         self.locale = str(
             get_setting(
                 self.settings,
@@ -705,17 +815,72 @@ class BrowserRenderer:
             )
         )
 
-        self.ignore_https_errors = get_setting(
+        verify_tls = get_setting(
             self.settings,
-            "ignore_https_errors",
-            False,
+            "verify_tls",
+            None,
         )
+
+        if verify_tls is not None:
+
+            if not isinstance(verify_tls, bool):
+
+                raise RendererConfigurationError(
+                    "verify_tls must be boolean."
+                )
+
+            self.ignore_https_errors = not verify_tls
+
+        else:
+
+            self.ignore_https_errors = get_setting(
+                self.settings,
+                "ignore_https_errors",
+                False,
+            )
 
         if not isinstance(self.ignore_https_errors, bool):
 
             raise RendererConfigurationError(
                 "ignore_https_errors must be boolean."
             )
+
+        # ----------------------------------------------------
+        # Browser evidence controls
+        # ----------------------------------------------------
+
+        self.capture_console_errors = get_setting(
+            self.settings,
+            "capture_console_errors",
+            True,
+        )
+
+        self.capture_failed_requests = get_setting(
+            self.settings,
+            "capture_failed_requests",
+            True,
+        )
+
+        self.capture_browser_resources = get_setting(
+            self.settings,
+            "capture_browser_resources",
+            True,
+        )
+
+        for setting_name in (
+            "capture_console_errors",
+            "capture_failed_requests",
+            "capture_browser_resources",
+        ):
+
+            if not isinstance(
+                getattr(self, setting_name),
+                bool,
+            ):
+
+                raise RendererConfigurationError(
+                    f"{setting_name} must be boolean."
+                )
 
         # ----------------------------------------------------
         # Resource capture limits
@@ -741,7 +906,17 @@ class BrowserRenderer:
             allow_zero=True,
         )
 
-        # Zero means unlimited for both capture limits.
+        self.max_rendered_dom_bytes = validate_positive_int(
+            get_setting(
+                self.settings,
+                "max_rendered_dom_bytes",
+                DEFAULT_MAX_RENDERED_DOM_BYTES,
+            ),
+            "max_rendered_dom_bytes",
+        )
+
+        # Zero means unlimited for request and console event counts.
+        # Rendered DOM storage always has a finite byte limit.
 
         # ----------------------------------------------------
         # Optional result callback
@@ -838,6 +1013,7 @@ class BrowserRenderer:
                             "width": self.viewport_width,
                             "height": self.viewport_height,
                         },
+                        device_scale_factor=self.device_scale_factor,
                         locale=self.locale,
                         user_agent=self.user_agent,
                         ignore_https_errors=(
@@ -937,7 +1113,15 @@ class BrowserRenderer:
         response: Any,
         result: RenderResult,
     ) -> None:
-        """Record response metadata."""
+        """Record response metadata within the configured event limit."""
+
+        if (
+            self.max_observed_requests
+            and len(result.browser_responses)
+            >= self.max_observed_requests
+        ):
+
+            return
 
         request = response.request
 
@@ -977,7 +1161,15 @@ class BrowserRenderer:
         request: Any,
         result: RenderResult,
     ) -> None:
-        """Record failed network requests."""
+        """Record failed network requests within the event limit."""
+
+        if (
+            self.max_observed_requests
+            and len(result.failed_requests)
+            >= self.max_observed_requests
+        ):
+
+            return
 
         failure = getattr(
             request,
@@ -1042,7 +1234,15 @@ class BrowserRenderer:
         error: Any,
         result: RenderResult,
     ) -> None:
-        """Capture unhandled JavaScript page exceptions."""
+        """Capture unhandled JavaScript errors within the console limit."""
+
+        if (
+            self.max_console_messages
+            and len(result.page_errors)
+            >= self.max_console_messages
+        ):
+
+            return
 
         result.page_errors.append(
             BrowserPageError(
@@ -1169,6 +1369,13 @@ class BrowserRenderer:
             )
         )
 
+        if selected_post_wait > MAX_POST_LOAD_WAIT_MS:
+
+            raise RendererConfigurationError(
+                f"post_load_wait_ms cannot exceed "
+                f"{MAX_POST_LOAD_WAIT_MS} milliseconds."
+            )
+
         selected_selector = (
             ready_selector
             if ready_selector is not None
@@ -1181,6 +1388,34 @@ class BrowserRenderer:
             requested_url=requested_url,
             final_url=requested_url,
             rendered=False,
+            render_profile={
+                "browser": self.browser_type_name,
+                "headless": self.headless,
+                "viewport_width": self.viewport_width,
+                "viewport_height": self.viewport_height,
+                "device_scale_factor": self.device_scale_factor,
+                "wait_until": selected_wait,
+                "navigation_timeout_ms": selected_timeout,
+                "readiness_timeout_ms": self.readiness_timeout,
+                "capture_browser_resources": (
+                    self.capture_browser_resources
+                ),
+                "capture_failed_requests": (
+                    self.capture_failed_requests
+                ),
+                "capture_console_errors": (
+                    self.capture_console_errors
+                ),
+                "max_observed_requests": (
+                    self.max_observed_requests
+                ),
+                "max_console_messages": (
+                    self.max_console_messages
+                ),
+                "max_rendered_dom_bytes": (
+                    self.max_rendered_dom_bytes
+                ),
+            },
             started_at=utc_now(),
         )
 
@@ -1216,37 +1451,43 @@ class BrowserRenderer:
                 # Register browser event listeners
                 # ------------------------------------------------
 
-                page.on(
-                    "request",
-                    lambda request: self._capture_request(
-                        request,
-                        result,
-                    ),
-                )
+                if self.capture_browser_resources:
 
-                page.on(
-                    "response",
-                    lambda response: self._capture_response(
-                        response,
-                        result,
-                    ),
-                )
+                    page.on(
+                        "request",
+                        lambda request: self._capture_request(
+                            request,
+                            result,
+                        ),
+                    )
 
-                page.on(
-                    "requestfailed",
-                    lambda request: self._capture_failed_request(
-                        request,
-                        result,
-                    ),
-                )
+                    page.on(
+                        "response",
+                        lambda response: self._capture_response(
+                            response,
+                            result,
+                        ),
+                    )
 
-                page.on(
-                    "console",
-                    lambda message: self._capture_console(
-                        message,
-                        result,
-                    ),
-                )
+                if self.capture_failed_requests:
+
+                    page.on(
+                        "requestfailed",
+                        lambda request: self._capture_failed_request(
+                            request,
+                            result,
+                        ),
+                    )
+
+                if self.capture_console_errors:
+
+                    page.on(
+                        "console",
+                        lambda message: self._capture_console(
+                            message,
+                            result,
+                        ),
+                    )
 
                 page.on(
                     "pageerror",
@@ -1414,19 +1655,37 @@ class BrowserRenderer:
 
                     html_start = time.perf_counter()
 
-                    result.rendered_html = (
-                        await page.content()
+                    full_rendered_html = await page.content()
+
+                    (
+                        result.rendered_html,
+                        result.dom_bytes,
+                        result.dom_truncated,
+                    ) = _truncate_utf8(
+                        full_rendered_html,
+                        self.max_rendered_dom_bytes,
                     )
+
+                    if result.dom_truncated:
+
+                        result.diagnostics.append(
+                            RenderDiagnostic(
+                                category="rendered_dom_truncated",
+                                message=(
+                                    "Rendered DOM exceeded the configured "
+                                    "storage limit and was truncated."
+                                ),
+                                details={
+                                    "actual_bytes": result.dom_bytes,
+                                    "stored_limit_bytes": (
+                                        self.max_rendered_dom_bytes
+                                    ),
+                                },
+                            )
+                        )
 
                     result.rendering_duration_ms = (
                         elapsed_ms(html_start)
-                    )
-
-                    result.dom_bytes = len(
-                        result.rendered_html.encode(
-                            "utf-8",
-                            errors="replace",
-                        )
                     )
 
                     result.rendered_dom_available = True

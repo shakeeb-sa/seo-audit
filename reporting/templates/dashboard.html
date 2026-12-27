@@ -1181,6 +1181,92 @@
 {%- endmacro %}
 
 
+{% macro issue_classification(issue) -%}
+
+    {%- set record_type = issue.get('record_type', '')|string|lower|trim -%}
+
+    {%- set explicit_issue = (
+        record_type in [
+            'issue',
+            'finding',
+            'seo_issue',
+            'actionable_issue'
+        ]
+        or issue.get('is_issue') == true
+    ) -%}
+
+    {%- set title = issue.get(
+        'issue_title',
+        issue.get(
+            'title',
+            issue.get(
+                'finding_title',
+                issue.get('name', '')
+            )
+        )
+    ) -%}
+
+    {%- set category = issue.get(
+        'category',
+        issue.get('issue_category', '')
+    ) -%}
+
+    {%- set severity = issue.get('severity', '')|string|lower|trim -%}
+
+    {%- set evidence = issue.get('evidence') -%}
+
+    {%- set recommendation = issue.get(
+        'recommendation',
+        issue.get(
+            'recommended_action',
+            issue.get('fix', '')
+        )
+    ) -%}
+
+    {%- set affected_url = issue.get(
+        'url',
+        issue.get(
+            'page_url',
+            issue.get(
+                'affected_url',
+                issue.get('page_id', '')
+            )
+        )
+    ) -%}
+
+    {%- set site_wide = issue.get('site_wide') == true -%}
+
+    {{- 'confirmed' if (
+        explicit_issue
+        and record_type != 'analysis_result'
+        and title
+        and category
+        and severity not in [
+            '',
+            'unknown',
+            'info',
+            'informational'
+        ]
+        and evidence
+        and recommendation
+        and (affected_url or site_wide)
+    ) else 'unverified' -}}
+
+{%- endmacro %}
+
+
+{% macro is_http_url(url) -%}
+
+    {%- set candidate = url|string|trim|lower -%}
+
+    {{- 'yes' if (
+        candidate.startswith('https://')
+        or candidate.startswith('http://')
+    ) else 'no' -}}
+
+{%- endmacro %}
+
+
 {% macro severity_badge(severity) -%}
     {%- set level = (severity|string|lower|trim) -%}
     {%- if level == 'critical' -%}
@@ -1200,22 +1286,43 @@
 
 
 {% macro status_badge(status) -%}
+
     {%- set state = (status|string|lower|trim) -%}
+
     {%- if state in ['success', 'completed', 'ok', '200'] -%}
+
         <span class="badge badge-success">{{ status }}</span>
-    {%- elif state in ['failed', 'error', 'broken', '500'] -%}
-        <span class="badge badge-danger">{{ status }}</span>
-    {%- elif state in ['blocked', 'forbidden'] -%}
+
+    {%- elif state in ['blocked', 'forbidden', '401', '403'] -%}
+
         <span class="badge badge-warning">{{ status }}</span>
+
+    {%- elif state in ['429', 'rate_limited', 'rate limited'] -%}
+
+        <span class="badge badge-warning">Rate limited: {{ status }}</span>
+
+    {%- elif state in ['failed', 'error', 'broken'] or state in ['500', '502', '503', '504'] -%}
+
+        <span class="badge badge-danger">{{ status }}</span>
+
     {%- elif state in ['partial', 'incomplete'] -%}
+
         <span class="badge badge-purple">{{ status }}</span>
-    {%- elif state in ['redirected', '301', '302', '307', '308'] -%}
+
+    {%- elif state in ['redirected', '301', '302', '303', '307', '308'] -%}
+
         <span class="badge badge-info">{{ status }}</span>
-    {%- elif state in ['skipped', 'pending'] -%}
+
+    {%- elif state in ['skipped', 'pending', 'not_observed', 'not_checked'] -%}
+
         <span class="badge badge-neutral">{{ status }}</span>
+
     {%- else -%}
+
         <span class="badge badge-neutral">{{ status or 'Unknown' }}</span>
+
     {%- endif -%}
+
 {%- endmacro %}
 
 
@@ -1322,10 +1429,10 @@
                 data-section="issues"
             >
                 <span class="nav-icon">⚑</span>
-                Issues
+                SEO Findings
 
                 <span class="nav-count">
-                    {{ issues|length if issues is defined else 0 }}
+                    {{ value(summary|default({}), 'total_issues', 'N/A') }}
                 </span>
             </a>
 
@@ -1569,7 +1676,7 @@
                         <div class="kpi-top">
 
                             <span class="kpi-label">
-                                SEO Issues
+                                Confirmed SEO Issues
                             </span>
 
                             <span class="kpi-icon">⚑</span>
@@ -1577,11 +1684,34 @@
                         </div>
 
                         <p class="kpi-value">
-                            {{ value(summary|default({}), 'total_issues', issues|length if issues is defined else 0) }}
+                            {{ value(summary|default({}), 'total_issues', 'Not available') }}
                         </p>
 
                         <div class="kpi-description">
-                            Recorded finding occurrences
+                            Evidence-backed actionable SEO issues
+                        </div>
+
+                    </article>
+
+
+                    <article class="card kpi-card kpi-orange">
+
+                        <div class="kpi-top">
+
+                            <span class="kpi-label">
+                                Analysis Records
+                            </span>
+
+                            <span class="kpi-icon">▤</span>
+
+                        </div>
+
+                        <p class="kpi-value">
+                            {{ value(summary|default({}), 'total_analysis_records', issues|length if issues is defined else 'Not available') }}
+                        </p>
+
+                        <div class="kpi-description">
+                            Analysis observations, including unverified records
                         </div>
 
                     </article>
@@ -1675,7 +1805,7 @@
                         </div>
 
                         <p class="kpi-value">
-                            {{ value(summary|default({}), 'failed_operations', 0) }}
+                            {{ value(summary|default({}), 'failed_operations', 'Not available') }}
                         </p>
 
                         <div class="kpi-description">
@@ -1701,12 +1831,13 @@
                             {% if summary is defined and summary.get('crawl_coverage_percent') is not none %}
                                 {{ summary.get('crawl_coverage_percent') }}%
                             {% else %}
-                                N/A
+                                Not available
                             {% endif %}
                         </p>
 
                         <div class="kpi-description">
-                            Based on supplied crawl coverage data
+                            Recorded page coverage using the supplied crawl denominator.
+                            This is not the successful HTTP response rate.
                         </div>
 
                     </article>
@@ -1811,7 +1942,7 @@
                                 </h2>
 
                                 <div class="panel-subtitle">
-                                    Recorded SEO findings by severity
+                                    Confirmed actionable SEO issues grouped by actual severity
                                 </div>
                             </div>
 
@@ -1842,22 +1973,29 @@
 
 {% set pct = item.get('percent', 0) if item is mapping else 0 %}
 {% set safe_pct = [100, [0, pct|float]|max]|min %}
+{% set severity_label = item.get('label', 'unknown')|string|lower|trim %}
 
 <div class="progress-track">
 
-    <div
-        class="progress-fill
-        {% if item.get('label', '')|lower == 'critical' %}
-            progress-red
-        {% elif item.get('label', '')|lower == 'high' %}
-            progress-orange
-        {% elif item.get('label', '')|lower == 'medium' %}
-            progress-purple
-        {% else %}
-            progress-green
-        {% endif %}"
-        {% set safe_pct = [100, [0, pct|float]|max]|min %}
-    ></div>
+<div
+    class="progress-fill
+    {% if severity_label == 'critical' %}
+        progress-red
+    {% elif severity_label in ['high', 'warning'] %}
+        progress-orange
+    {% elif severity_label == 'medium' %}
+        progress-purple
+    {% elif severity_label in ['low', 'info', 'informational'] %}
+        progress-green
+    {% else %}
+        progress-purple
+    {% endif %}"
+    style="--progress-width: {{ safe_pct }}%; width: var(--progress-width);"
+    role="progressbar"
+    aria-valuenow="{{ safe_pct }}"
+    aria-valuemin="0"
+    aria-valuemax="100"
+></div>
 
 </div>
 
@@ -1896,11 +2034,11 @@
 
                         <div>
                             <h2 class="panel-title">
-                                Important SEO Findings
+                                Recent Findings &amp; Observations
                             </h2>
 
                             <div class="panel-subtitle">
-                                Highest-priority recorded findings
+                                Confirmed issues and unverified analysis records, clearly distinguished
                             </div>
                         </div>
 
@@ -1953,6 +2091,20 @@
                                             <div class="issue-meta">
 
                                                 {{ severity_badge(issue.get('severity', 'Unknown')) }}
+
+                                                {% if issue_classification(issue)|trim == 'confirmed' %}
+
+                                                    <span class="badge badge-success">
+                                                        Confirmed issue
+                                                    </span>
+
+                                                {% else %}
+
+                                                    <span class="badge badge-neutral">
+                                                        Analysis / unverified
+                                                    </span>
+
+                                                {% endif %}
 
                                                 {% if issue.get('url') %}
                                                     <a
@@ -2330,9 +2482,10 @@
                                     <th data-sort="0">Source URL</th>
                                     <th data-sort="1">Destination URL</th>
                                     <th data-sort="2">Anchor Text</th>
-                                    <th data-sort="3">Link Type</th>
-                                    <th data-sort="4">Status</th>
-                                    <th data-sort="5">Rel</th>
+                                    <th data-sort="3">URL Type</th>
+                                    <th data-sort="4">Scope</th>
+                                    <th data-sort="5">Destination Status</th>
+                                    <th data-sort="6">Rel</th>
                                 </tr>
 
                             </thead>
@@ -2397,6 +2550,32 @@
                                             {{ value(link, 'link_type', value(link, 'type', 'Unknown')) }}
                                         </td>
 
+                                        {% set link_scope = link.get('scope', '')|string|lower|trim %}
+
+                                        <td>
+
+                                            {% if link.get('is_internal') == true or link_scope == 'internal' %}
+
+                                                <span class="badge badge-info">
+                                                    Internal
+                                                </span>
+
+                                            {% elif link.get('is_external') == true or link_scope == 'external' %}
+
+                                                <span class="badge badge-purple">
+                                                    External
+                                                </span>
+
+                                            {% else %}
+
+                                                <span class="badge badge-neutral">
+                                                    Unknown scope
+                                                </span>
+
+                                            {% endif %}
+
+                                        </td>
+
 
                                         <td>
                                             {{ status_badge(link.get('status', link.get('status_code', 'Unknown'))) }}
@@ -2412,7 +2591,7 @@
                                 {% else %}
 
                                     <tr>
-                                        <td colspan="6">
+                                        <td colspan="7">
                                             <div class="table-empty">
                                                 No link records are available.
                                             </div>
@@ -2589,7 +2768,54 @@
 
 
                                         <td>
-                                            {{ status_badge(resource.get('status', resource.get('status_code', 'Unknown'))) }}
+
+                                            {% set resource_state = resource.get(
+                                                'status_state',
+                                                resource.get('observation_state', 'unknown')
+                                            )|string|lower|trim %}
+
+                                            {% if resource_state in ['not_observed', 'not_checked'] %}
+
+                                                <span class="badge badge-neutral">
+                                                    Not observed
+                                                </span>
+
+                                            {% elif resource_state == 'not_applicable' %}
+
+                                                <span class="badge badge-neutral">
+                                                    Not applicable
+                                                </span>
+
+                                            {% elif resource_state == 'observed_failure' %}
+
+                                                <span class="badge badge-danger">
+                                                    Observed failure
+                                                </span>
+
+                                            {% elif resource_state == 'observed_success' %}
+
+                                                <span class="badge badge-success">
+                                                    Observed success
+                                                </span>
+
+                                            {% elif resource_state == 'unknown' %}
+
+                                                <span class="badge badge-neutral">
+                                                    Unknown
+                                                </span>
+
+                                            {% elif resource.get('status_code') is not none %}
+
+                                                {{ status_badge(resource.get('status_code')) }}
+
+                                            {% else %}
+
+                                                <span class="badge badge-neutral">
+                                                    Status unavailable
+                                                </span>
+
+                                            {% endif %}
+
                                         </td>
 
 
@@ -2612,7 +2838,7 @@
                                 {% else %}
 
                                     <tr>
-                                        <td colspan="6">
+                                        <td colspan="7">
                                             <div class="table-empty">
                                                 No resource records are available.
                                             </div>
@@ -2651,10 +2877,11 @@
 
                     <div>
 
-                        <h1>SEO Issues</h1>
+                        <h1>SEO Findings &amp; Analysis Records</h1>
 
                         <p>
-                            Findings, evidence, affected URLs and recommendations.
+                            Review confirmed SEO issues separately from informational observations,
+                            incomplete analysis and findings with insufficient evidence.
                         </p>
 
                     </div>
@@ -2667,12 +2894,16 @@
                     <article class="card kpi-card kpi-red">
 
                         <div class="kpi-label">
-                            Critical
+                            Confirmed SEO Issues
                         </div>
 
                         <p class="kpi-value">
-                            {{ value(summary|default({}), 'critical_issues', 0) }}
+                            {{ value(summary|default({}), 'total_issues', 'Not available') }}
                         </p>
+
+                        <div class="kpi-description">
+                            Evidence-backed actionable issues
+                        </div>
 
                     </article>
 
@@ -2680,38 +2911,16 @@
                     <article class="card kpi-card kpi-orange">
 
                         <div class="kpi-label">
-                            High
+                            Analysis Records
                         </div>
 
                         <p class="kpi-value">
-                            {{ value(summary|default({}), 'high_issues', 0) }}
+                            {{ value(summary|default({}), 'total_analysis_records', issues|length if issues is defined else 'Not available') }}
                         </p>
 
-                    </article>
-
-
-                    <article class="card kpi-card">
-
-                        <div class="kpi-label">
-                            Medium
+                        <div class="kpi-description">
+                            Includes observations and unverified results
                         </div>
-
-                        <p class="kpi-value">
-                            {{ value(summary|default({}), 'medium_issues', 0) }}
-                        </p>
-
-                    </article>
-
-
-                    <article class="card kpi-card kpi-green">
-
-                        <div class="kpi-label">
-                            Low
-                        </div>
-
-                        <p class="kpi-value">
-                            {{ value(summary|default({}), 'low_issues', 0) }}
-                        </p>
 
                     </article>
 
@@ -2783,12 +2992,16 @@
                             <thead>
 
                                 <tr>
-                                    <th data-sort="0">Issue</th>
-                                    <th data-sort="1">Severity</th>
-                                    <th data-sort="2">Category</th>
-                                    <th data-sort="3">Affected URL</th>
-                                    <th data-sort="4">Evidence</th>
-                                    <th data-sort="5">Recommendation</th>
+                                    <th data-sort="0">Finding / Observation</th>
+                                    <th data-sort="1">Classification</th>
+                                    <th data-sort="2">Severity</th>
+                                    <th data-sort="3">Category</th>
+                                    <th data-sort="4">Affected URL</th>
+                                    <th data-sort="5">Evidence</th>
+                                    <th data-sort="6">Why It Matters</th>
+                                    <th data-sort="7">Recommendation</th>
+                                    <th data-sort="8">Confidence</th>
+                                    <th data-sort="9">Source Analyzer</th>
                                 </tr>
 
                             </thead>
@@ -2866,7 +3079,7 @@
                                 {% else %}
 
                                     <tr>
-                                        <td colspan="6">
+                                        <td colspan="7">
                                             <div class="table-empty">
                                                 No SEO issue records are available.
                                             </div>
@@ -2884,8 +3097,12 @@
 
                     <div class="table-footer">
 
-                        {{ issues|length if issues is defined else 0 }}
-                        issue records
+                        {{ issues|length if issues is defined else 'Not available' }}
+                        total finding and analysis records
+
+                        <span>
+                            Confirmed issues are separated from observations and unverified records.
+                        </span>
 
                         <span>
                             Automated findings should be reviewed in context.
@@ -2931,7 +3148,7 @@
                         </div>
 
                         <p class="kpi-value">
-                            {{ value(summary|default({}), 'failed_operations', 0) }}
+                            {{ value(summary|default({}), 'failed_operations', 'Not available') }}
                         </p>
 
                     </article>
@@ -2944,7 +3161,7 @@
                         </div>
 
                         <p class="kpi-value">
-                            {{ value(summary|default({}), 'blocked_operations', 0) }}
+                            {{ value(summary|default({}), 'blocked_operations', 'Not available') }}
                         </p>
 
                     </article>
@@ -2957,7 +3174,7 @@
                         </div>
 
                         <p class="kpi-value">
-                            {{ value(summary|default({}), 'skipped_operations', 0) }}
+                            {{ value(summary|default({}), 'skipped_operations', 'Not available') }}
                         </p>
 
                     </article>
@@ -2970,7 +3187,7 @@
                         </div>
 
                         <p class="kpi-value">
-                            {{ value(summary|default({}), 'partial_operations', 0) }}
+                            {{ value(summary|default({}), 'partial_operations', 'Not available') }}
                         </p>
 
                     </article>
@@ -3009,7 +3226,16 @@
                                             {{ value(diagnostic, 'category', value(diagnostic, 'stage', value(diagnostic, 'type', 'Diagnostic Event'))) }}
                                         </strong>
 
-                                        {{ status_badge(diagnostic.get('status', diagnostic.get('severity', 'Unknown'))) }}
+                                        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+
+                                            <span class="badge badge-neutral">
+                                                Status:
+                                                {{ value(diagnostic, 'status', 'Not supplied') }}
+                                            </span>
+
+                                            {{ severity_badge(diagnostic.get('severity', 'Unknown')) }}
+
+                                        </div>
 
                                     </div>
 
@@ -3021,7 +3247,7 @@
                                     </div>
 
 
-                                    {% if diagnostic.get('url') %}
+                                    {% if diagnostic.get('url') and is_http_url(diagnostic.get('url'))|trim == 'yes' %}
 
                                         <div class="diagnostic-message">
 

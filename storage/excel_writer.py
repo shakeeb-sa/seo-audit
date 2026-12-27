@@ -767,10 +767,18 @@ class ExcelWriterConfig:
                 "max_rows_per_sheet must be between 1 and 1,048,575."
             )
 
-        if self.max_sheets_per_workbook < 2:
+        minimum_required_sheets = (
+            int(self.include_guide_sheet)
+            + int(self.include_data_dictionary)
+            + 1
+        )
+
+        if self.max_sheets_per_workbook < minimum_required_sheets:
 
             raise ValueError(
-                "max_sheets_per_workbook must be at least 2."
+                "max_sheets_per_workbook must allow at least "
+                f"{minimum_required_sheets} sheets for the "
+                "enabled guide, data dictionary and one dataset."
             )
 
         if not 1 <= self.max_cell_length <= EXCEL_MAX_CELL_LENGTH:
@@ -783,6 +791,21 @@ class ExcelWriterConfig:
 
             raise ValueError(
                 "max_columns_per_sheet must be between 1 and 16,384."
+            )
+
+        if (
+            not self.create_companion_directory
+            and (
+                self.externalize_long_cells
+                or self.externalize_overflow_columns
+            )
+        ):
+
+            raise ValueError(
+                "Companion directory cannot be disabled while "
+                "long-cell or overflow-column externalization is enabled. "
+                "Enable create_companion_directory or disable both "
+                "externalization options."
             )
 
 
@@ -882,6 +905,10 @@ class ExcelDatasetWriter:
         self._companion_directory: Path | None = None
 
         self._externalized_counter = 0
+
+        self._companion_artifacts: list[
+            dict[str, Any]
+        ] = []
 
         self._warning_counts = Counter()
 
@@ -1010,6 +1037,80 @@ class ExcelDatasetWriter:
         return grouped
 
     # --------------------------------------------------------
+    # WORKBOOK SHEET-LIMIT PARTITIONING
+    # --------------------------------------------------------
+
+    def _split_workbook_groups(
+        self,
+        grouped: Mapping[str, Mapping[str, Any]],
+    ) -> dict[str, dict[str, Any]]:
+        """
+        Split workbook groups so that guide, dictionary and
+        dataset worksheets never exceed the configured limit.
+        """
+
+        reserved_sheets = (
+            int(self.config.include_guide_sheet)
+            + int(self.config.include_data_dictionary)
+        )
+
+        dataset_capacity = (
+            self.config.max_sheets_per_workbook
+            - reserved_sheets
+        )
+
+        if dataset_capacity < 1:
+
+            raise ValueError(
+                "max_sheets_per_workbook must allow at least "
+                "one dataset sheet in addition to enabled "
+                "guide and data dictionary sheets."
+            )
+
+        split_groups = {}
+
+        for workbook_name, datasets in grouped.items():
+
+            items = list(
+                datasets.items()
+            )
+
+            for offset in range(
+                0,
+                len(items),
+                dataset_capacity,
+            ):
+
+                chunk_number = (
+                    offset // dataset_capacity
+                ) + 1
+
+                if chunk_number == 1:
+
+                    selected_name = workbook_name
+
+                else:
+
+                    selected_name = (
+                        f"{workbook_name}_group_{chunk_number:03d}"
+                    )
+
+                while selected_name.casefold() in {
+                    name.casefold()
+                    for name in split_groups
+                }:
+
+                    selected_name += "_extra"
+
+                split_groups[selected_name] = dict(
+                    items[
+                        offset:offset + dataset_capacity
+                    ]
+                )
+
+        return split_groups
+
+    # --------------------------------------------------------
     # COLUMN DISCOVERY
     # --------------------------------------------------------
 
@@ -1090,10 +1191,21 @@ class ExcelDatasetWriter:
                 default=json_default,
             )
 
-        return str(
+        relative_path = str(
             Path("excel_companions")
             / artifact_name
         )
+
+        self._companion_artifacts.append({
+            "filename": artifact_name,
+            "path": relative_path,
+            "dataset": dataset,
+            "column": column,
+            "source_row_number": row_number,
+            "size_bytes": artifact_path.stat().st_size,
+        })
+
+        return relative_path
 
     def _externalize_row_overflow(
         self,
@@ -1213,7 +1325,8 @@ class ExcelDatasetWriter:
 
                     self._warn(
                         "binary_value_not_exported",
-                        "Binary value exceeds the configured cell length and could not be externalized.",
+                        "Binary value exceeds the configured cell length. "
+                        "Export was stopped to prevent silent data loss.",
                         dataset=dataset,
                         workbook=workbook,
                         sheet=sheet,
@@ -1221,11 +1334,10 @@ class ExcelDatasetWriter:
                         column=column,
                     )
 
-                    return (
-                        "[BINARY VALUE NOT EXPORTED]",
-                        False,
-                        False,
-                        False,
+                    raise ValueError(
+                        f"Binary value cannot be safely exported: "
+                        f"{dataset}.{column}, row {row_number}. "
+                        "Enable companion externalization to preserve it."
                     )
 
                 value = {
@@ -1608,6 +1720,7 @@ class ExcelDatasetWriter:
 
         headers = [
             "Dataset",
+            "Dataset Name",
             "Field",
             "Description",
             "Data Type",
@@ -1646,13 +1759,21 @@ class ExcelDatasetWriter:
 
                         break
 
+                description = descriptions.get(
+                    column
+                )
+
+                if not description:
+
+                    description = (
+                        f"No field description supplied for "
+                        f"'{column}'. Refer to the dataset schema."
+                    )
+
                 worksheet.append([
                     dataset_name,
                     column,
-                    descriptions.get(
-                        column,
-                        "",
-                    ),
+                    description,
                     value_type,
                 ])
 
@@ -1966,7 +2087,8 @@ class ExcelDatasetWriter:
                 if dataset_stat is None:
 
                     dataset_stat = DatasetExportStats(
-                        dataset_name=dataset_name
+                        dataset_name=dataset_name,
+                        source_rows=len(records),
                     )
 
                     self.dataset_stats.append(
@@ -2120,6 +2242,10 @@ class ExcelDatasetWriter:
                 if self._companion_directory
                 else None
             ),
+
+            "companion_artifacts": list(
+                self._companion_artifacts
+            ),
         }
 
         with manifest_path.open(
@@ -2171,6 +2297,8 @@ class ExcelDatasetWriter:
 
         self._externalized_counter = 0
 
+        self._companion_artifacts.clear()
+
         if not isinstance(datasets, Mapping):
 
             raise TypeError(
@@ -2214,8 +2342,10 @@ class ExcelDatasetWriter:
                 generated_at=utc_now(),
             )
 
-        grouped = self._group_datasets(
-            normalized
+        grouped = self._split_workbook_groups(
+            self._group_datasets(
+                normalized
+            )
         )
 
         total_source_rows = sum(
@@ -2393,7 +2523,7 @@ class ExcelDatasetWriter:
         *,
         workbook_name: str | None = None,
     ) -> ExcelExportResult:
-        """Write one dataset to an Excel workbook."""
+        """Write one dataset to the requested workbook."""
 
         name = normalize_name(
             dataset_name
@@ -2406,15 +2536,36 @@ class ExcelDatasetWriter:
             )
 
         selected_workbook = (
-            workbook_name
-            or safe_filename(name)
+            normalize_name(workbook_name)
+            if workbook_name
+            else safe_filename(name)
         )
 
-        return self.write_workbooks(
-            datasets={
-                name: records
-            },
-        )
+        if not selected_workbook:
+
+            raise ValueError(
+                "workbook_name cannot be empty."
+            )
+
+        original_groups = self.workbook_groups
+
+        try:
+
+            self.workbook_groups = {
+                selected_workbook: [
+                    name
+                ]
+            }
+
+            return self.write_workbooks(
+                datasets={
+                    name: records
+                },
+            )
+
+        finally:
+
+            self.workbook_groups = original_groups
 
     # --------------------------------------------------------
     # CONVENIENCE

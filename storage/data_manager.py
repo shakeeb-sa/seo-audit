@@ -1,21 +1,21 @@
 
 """
-SEO Auditor - Central Data Manager
+SEO Auditor - Central Data Manager.
 
 Responsibilities:
-- Maintain structured in-memory datasets.
+- Maintain structured in-memory datasets for the existing crawler.
 - Generate stable internal record IDs.
 - Prevent accidental duplicate entity insertion.
 - Preserve legitimate repeated observations.
 - Maintain relationships between datasets.
 - Support concurrent crawler and extraction operations.
 - Preserve raw, normalized and derived values separately.
-- Provide export-ready records for Excel and HTML reporting.
-- Track dataset counts and data-management statistics.
+- Provide export-ready records and consistent audit snapshots.
+- Bind records and relationships to an audit when audit_id is supplied.
 
-Persistent Excel writing is handled separately by F048.
-
-No database dependency is required.
+This class remains the compatibility and assembly layer for existing
+crawler/reporting code. Persistent structured storage is handled by the
+SQLite storage layer; this class does not open database connections.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ DATASET_ID_FIELDS = {
     "images": "image_id",
     "structured_data": "structured_data_id",
     "findings": "finding_id",
-    "diagnostics": "event_id",
+    "diagnostics": "diagnostic_id",
 }
 
 DEFAULT_IDENTITY_FIELDS = {
@@ -83,7 +83,7 @@ ID_PREFIXES = {
     "images": "image",
     "structured_data": "schema",
     "findings": "finding",
-    "diagnostics": "event",
+    "diagnostics": "diagnostic",
     "relationships": "rel",
 }
 
@@ -349,11 +349,18 @@ class DataManager:
         datasets: Iterable[str] | None = None,
         *,
         strict_relationships: bool = True,
+        audit_id: str | None = None,
     ) -> None:
 
         self._lock = threading.RLock()
 
         self._strict_relationships = strict_relationships
+
+        self._audit_id = (
+            _validate_identifier(audit_id, "audit_id")
+            if audit_id is not None
+            else None
+        )
 
         self._datasets: dict[
             str,
@@ -472,8 +479,10 @@ class DataManager:
         """
         Clear all records from a dataset.
 
-        Relationships are retained unless explicitly cleared
-        by the caller.
+        Relationships are retained when clearing ordinary datasets.
+
+        When explicitly clearing the reserved relationships dataset,
+        both internal relationship stores are cleared together.
         """
 
         dataset = self._require_dataset(name)
@@ -487,6 +496,11 @@ class DataManager:
             self._identity_indexes[dataset].clear()
 
             self._occurrences[dataset] = 0
+
+            # Keep both relationship stores synchronized.
+            if dataset == RESERVED_RELATIONSHIP_DATASET:
+
+                self._relationships.clear()
 
             self._statistics["records_cleared"] += count
 
@@ -664,6 +678,19 @@ class DataManager:
             )
 
         prepared = copy.deepcopy(dict(record))
+
+        if self._audit_id is not None:
+            supplied_audit_id = prepared.get("audit_id")
+
+            if (
+                supplied_audit_id is not None
+                and supplied_audit_id != self._audit_id
+            ):
+                raise InvalidRecordError(
+                    "Record audit_id does not match this DataManager."
+                )
+
+            prepared["audit_id"] = self._audit_id
 
         id_field = self._record_id_field(dataset)
 
@@ -896,11 +923,19 @@ class DataManager:
 
         The internal record ID cannot be changed.
 
-        Updating identity fields is prohibited because it would
-        invalidate stable identity indexes.
+        Reserved relationship records must be managed through
+        relationship-specific operations to prevent inconsistent
+        copies between internal relationship stores.
         """
 
         dataset = self._require_dataset(dataset)
+
+        if dataset == RESERVED_RELATIONSHIP_DATASET:
+            raise InvalidRecordError(
+                "Relationship records cannot be modified through "
+                "update_record(). Use relationship-specific "
+                "operations instead."
+            )
 
         if not isinstance(updates, Mapping):
             raise InvalidRecordError(
@@ -923,6 +958,17 @@ class DataManager:
                     "Record identifiers cannot be changed."
                 )
 
+            if self._audit_id is not None:
+                supplied_audit_id = updates.get(
+                    "audit_id",
+                    self._audit_id,
+                )
+
+                if supplied_audit_id != self._audit_id:
+                    raise InvalidRecordError(
+                        "Record audit_id cannot be changed."
+                    )
+
             identity_fields = DEFAULT_IDENTITY_FIELDS.get(dataset, ())
 
             if any(field in updates for field in identity_fields):
@@ -939,6 +985,9 @@ class DataManager:
             )
 
             updated[id_field] = record_id
+
+            if self._audit_id is not None:
+                updated["audit_id"] = self._audit_id
 
             self._datasets[dataset][record_id] = updated
 
@@ -962,10 +1011,11 @@ class DataManager:
         """
         Remove a record.
 
-        Relationships are retained by default so data loss
-        cannot happen silently.
+        Relationships are retained by default when removing
+        ordinary records.
 
-        Set remove_relationships=True to remove linked records.
+        Removing a reserved relationship record removes it from
+        both internal relationship stores.
         """
 
         dataset = self._require_dataset(dataset)
@@ -974,6 +1024,23 @@ class DataManager:
 
             if record_id not in self._datasets[dataset]:
                 return False
+
+            # Relationship records have two internal representations.
+            # Remove both to prevent inconsistent relationship data.
+            if dataset == RESERVED_RELATIONSHIP_DATASET:
+
+                self._datasets[dataset].pop(record_id)
+
+                self._relationships.pop(
+                    record_id,
+                    None,
+                )
+
+                self._statistics["records_removed"] += 1
+
+                self._touch()
+
+                return True
 
             if remove_relationships:
 
@@ -992,6 +1059,7 @@ class DataManager:
                 ]
 
                 for relationship_id in linked:
+
                     self._relationships.pop(
                         relationship_id,
                         None,
@@ -1116,6 +1184,9 @@ class DataManager:
             "metadata": relationship_metadata,
         }
 
+        if self._audit_id is not None:
+            identity["audit_id"] = self._audit_id
+
         generated_id = (
             _validate_identifier(
                 relationship_id,
@@ -1148,6 +1219,7 @@ class DataManager:
 
             record = {
                 "relationship_id": generated_id,
+                "audit_id": self._audit_id,
                 "source_dataset": source_dataset,
                 "source_id": source_id,
                 "relationship": relationship,
@@ -1155,6 +1227,9 @@ class DataManager:
                 "target_id": target_id,
                 "metadata": relationship_metadata,
             }
+
+            if self._audit_id is None:
+                record.pop("audit_id")
 
             self._relationships[generated_id] = record
 
@@ -1247,7 +1322,7 @@ class DataManager:
 
         with self._lock:
 
-            return {
+            snapshot = {
                 "created_at": self._created_at,
                 "updated_at": self._updated_at,
                 "datasets": self.export_all(),
@@ -1257,6 +1332,11 @@ class DataManager:
                     for name, records in self._datasets.items()
                 },
             }
+
+            if self._audit_id is not None:
+                snapshot["audit_id"] = self._audit_id
+
+            return snapshot
 
     # ========================================================
     # DATASET STATISTICS
@@ -1350,15 +1430,18 @@ class DataManager:
 def create_data_manager(
     *,
     strict_relationships: bool = True,
+    audit_id: str | None = None,
 ) -> DataManager:
     """
     Create a standard SEO Auditor data manager.
 
     The default datasets are registered automatically.
+    An optional audit ID scopes all records to one audit.
     """
 
     return DataManager(
         strict_relationships=strict_relationships,
+        audit_id=audit_id,
     )
 
 
