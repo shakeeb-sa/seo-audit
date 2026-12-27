@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import asyncio
 import fnmatch
+import math
 import re
 import threading
 import time
@@ -388,7 +389,7 @@ def _positive_number(
     *,
     allow_zero: bool = False,
 ) -> float:
-    """Validate positive numeric settings."""
+    """Validate positive finite numeric settings."""
 
     if isinstance(value, bool):
         raise RobotsConfigurationError(
@@ -402,6 +403,11 @@ def _positive_number(
         raise RobotsConfigurationError(
             f"{name} must be numeric."
         ) from exc
+
+    if not math.isfinite(result):
+        raise RobotsConfigurationError(
+            f"{name} must be a finite number."
+        )
 
     if result < 0 or (result == 0 and not allow_zero):
         raise RobotsConfigurationError(
@@ -485,6 +491,9 @@ class RobotsParser:
             raise RobotsParseError(
                 "Robots content must be text or bytes."
             )
+
+        # Remove a UTF-8 BOM if present at the beginning.
+        content = content.lstrip("\ufeff")
 
         policy = RobotsPolicy(
             origin=origin,
@@ -618,9 +627,9 @@ class RobotsParser:
                 try:
                     delay = float(value)
 
-                    if delay < 0:
+                    if not math.isfinite(delay) or delay < 0:
                         raise ValueError(
-                            "Negative crawl delay."
+                            "Crawl delay must be finite and non-negative."
                         )
 
                     current_group.crawl_delay = delay
@@ -653,7 +662,11 @@ class RobotsParser:
 
                 seconds = float(match.group(2))
 
-                if requests < 1 or seconds <= 0:
+                if (
+                    requests < 1
+                    or not math.isfinite(seconds)
+                    or seconds <= 0
+                ):
                     policy.warnings.append(
                         f"Invalid Request-rate at line {line_number}."
                     )
@@ -686,14 +699,9 @@ class RobotsParser:
     def _product_token(
         user_agent: str,
     ) -> str:
-        """Extract the crawler product token from a User-Agent."""
+        """Return normalized User-Agent text for product-token matching."""
 
-        value = user_agent.strip()
-
-        if not value:
-            return ""
-
-        return value.split()[0].split("/", 1)[0].casefold()
+        return user_agent.strip().casefold()
 
     @classmethod
     def _matching_groups(
@@ -894,8 +902,9 @@ class RobotsParser:
 
             path = parsed.path or "/"
 
-            # RFC matching operates on the URI path.
-            # The query is not used to create separate path rules.
+            # RFC 9309 matching includes the URI query component.
+            if parsed.query:
+                path += "?" + parsed.query
 
         except ValueError:
             return RobotsDecision(

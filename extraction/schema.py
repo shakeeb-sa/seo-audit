@@ -309,11 +309,16 @@ def _safe_selector(
 
                 try:
 
-                    index = siblings.index(
-                        current
-                    ) + 1
+                    index = next(
+                        index
+                        for index, sibling in enumerate(
+                            siblings,
+                            start=1,
+                        )
+                        if sibling is current
+                    )
 
-                except ValueError:
+                except StopIteration:
 
                     index = 1
 
@@ -1411,7 +1416,11 @@ def _parse_jsonld_block(
             "parse_error",
         )
 
-    except (TypeError, ValueError) as exc:
+    except (
+        TypeError,
+        ValueError,
+        RecursionError,
+    ) as exc:
 
         diagnostics.append(
             _make_diagnostic(

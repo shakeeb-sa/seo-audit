@@ -1100,6 +1100,8 @@ def extract_hidden_text(
     Extract text within elements identified as hidden.
 
     Hidden text is kept separate from visible text.
+    Only outermost hidden elements are extracted so nested
+    hidden elements do not duplicate their parent's text.
     """
 
     values = []
@@ -1115,6 +1117,17 @@ def extract_hidden_text(
         if not is_element_hidden(tag):
             continue
 
+        # Skip this element when an ancestor is already hidden.
+        # The outer hidden element already contains its text.
+        hidden_ancestor = any(
+            isinstance(ancestor, Tag)
+            and is_element_hidden(ancestor)
+            for ancestor in tag.parents
+        )
+
+        if hidden_ancestor:
+            continue
+
         text = normalize_text(
             tag.get_text(
                 separator=" ",
@@ -1124,10 +1137,6 @@ def extract_hidden_text(
 
         if text:
             values.append(text)
-
-    # Remove duplicate nested observations while preserving order.
-    # This prevents an outer hidden parent and its inner hidden
-    # child from repeatedly inflating the hidden text dataset.
 
     return "\n".join(
         dict.fromkeys(values)
@@ -2001,7 +2010,7 @@ def generate_content_diagnostics(
 # ============================================================
 
 def extract_html_content(
-    html: str | bytes,
+    html: str | bytes | None,
     *,
     source: str = "source_html",
     parser: str = DEFAULT_PARSER,
@@ -2574,7 +2583,7 @@ class ContentExtractor:
             )
 
         source_result = extract_html_content(
-            source_html or "",
+            source_html,
             source="source_html",
             parser=self.parser,
             large_content_threshold=(

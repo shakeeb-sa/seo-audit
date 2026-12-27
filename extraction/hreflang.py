@@ -258,11 +258,17 @@ def _safe_selector(
             if len(siblings) > 1:
 
                 try:
-                    index = siblings.index(
-                        current
-                    ) + 1
 
-                except ValueError:
+                    index = next(
+                        index
+                        for index, sibling in enumerate(
+                            siblings,
+                            start=1,
+                        )
+                        if sibling is current
+                    )
+
+                except StopIteration:
                     index = 1
 
                 name += (
@@ -426,7 +432,26 @@ def _url_identity(
     if not url:
         return ""
 
-    return url.rstrip("/")
+    try:
+
+        parts = urlsplit(
+            url.strip()
+        )
+
+        return urlunsplit((
+            parts.scheme.lower(),
+            parts.netloc.lower(),
+            parts.path or "/",
+            parts.query,
+            "",
+        ))
+
+    except (
+        TypeError,
+        ValueError,
+    ):
+
+        return url.strip()
 
 
 def _same_url(
@@ -438,8 +463,8 @@ def _same_url(
         return False
 
     return (
-        _url_identity(first).casefold()
-        == _url_identity(second).casefold()
+        _url_identity(first)
+        == _url_identity(second)
     )
 
 
@@ -2340,13 +2365,13 @@ def analyze_hreflang_relationships(
         page_lookup[
             _url_identity(
                 result.final_url or result.page_url
-            ).casefold()
+            )
         ] = result
 
         page_lookup[
             _url_identity(
                 result.page_url
-            ).casefold()
+            )
         ] = result
 
     all_relationships = []
@@ -2378,7 +2403,7 @@ def analyze_hreflang_relationships(
 
             destination_key = _url_identity(
                 destination
-            ).casefold()
+            )
 
             target_result = page_lookup.get(
                 destination_key

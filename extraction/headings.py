@@ -391,11 +391,16 @@ def get_dom_path(tag: Tag) -> str:
 
                 try:
 
-                    index = siblings.index(
-                        current
-                    ) + 1
+                    index = next(
+                        index
+                        for index, sibling in enumerate(
+                            siblings,
+                            start=1,
+                        )
+                        if sibling is current
+                    )
 
-                except ValueError:
+                except StopIteration:
 
                     index = 1
 
@@ -1105,7 +1110,7 @@ def generate_heading_diagnostics(
 # ============================================================
 
 def extract_html_headings(
-    html: str | bytes,
+    html: str | bytes | None,
     *,
     source: str = "source_html",
     parser: str = DEFAULT_PARSER,
@@ -1564,7 +1569,7 @@ class HeadingExtractor:
             )
 
         source_result = extract_html_headings(
-            source_html or "",
+            source_html,
             source="source_html",
             parser=self.parser,
         )

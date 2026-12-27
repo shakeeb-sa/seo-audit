@@ -228,6 +228,19 @@ def _normalize_host(url: str) -> str | None:
 def _validate_http_url(url: str) -> bool:
     """Check whether a URL is a valid absolute HTTP(S) URL."""
 
+    if not isinstance(url, str) or not url:
+        return False
+
+    # Reject whitespace and control characters before parsing.
+    # urllib.parse may otherwise silently strip some characters.
+    if any(
+        character.isspace()
+        or ord(character) < 0x20
+        or ord(character) == 0x7F
+        for character in url
+    ):
+        return False
+
     try:
 
         parsed = urlsplit(url)
@@ -1907,7 +1920,7 @@ def _compare_occurrences(
     source_values: list[Any],
     rendered_values: list[Any],
 ) -> dict[str, Any]:
-    """Compare two sets of raw technical occurrences."""
+    """Compare two sets of raw technical occurrences, preserving duplicates."""
 
     source_normalized = [
         str(value).strip()
@@ -1919,6 +1932,36 @@ def _compare_occurrences(
         for value in rendered_values
     ]
 
+    # Match each source occurrence against one rendered occurrence.
+    remaining_rendered = list(rendered_normalized)
+
+    missing_from_rendered = []
+
+    for value in source_normalized:
+
+        try:
+
+            remaining_rendered.remove(value)
+
+        except ValueError:
+
+            missing_from_rendered.append(value)
+
+    # Match each rendered occurrence against one source occurrence.
+    remaining_source = list(source_normalized)
+
+    added_in_rendered = []
+
+    for value in rendered_normalized:
+
+        try:
+
+            remaining_source.remove(value)
+
+        except ValueError:
+
+            added_in_rendered.append(value)
+
     return {
         "source_values": list(source_values),
         "rendered_values": list(rendered_values),
@@ -1927,16 +1970,8 @@ def _compare_occurrences(
         "changed": (
             source_normalized != rendered_normalized
         ),
-        "added_in_rendered": [
-            value
-            for value in rendered_normalized
-            if value not in source_normalized
-        ],
-        "missing_from_rendered": [
-            value
-            for value in source_normalized
-            if value not in rendered_normalized
-        ],
+        "added_in_rendered": added_in_rendered,
+        "missing_from_rendered": missing_from_rendered,
     }
 
 

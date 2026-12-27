@@ -257,11 +257,16 @@ def _safe_dom_path(
 
                 try:
 
-                    index = siblings.index(
-                        current
-                    ) + 1
+                    index = next(
+                        index
+                        for index, sibling in enumerate(
+                            siblings,
+                            start=1,
+                        )
+                        if sibling is current
+                    )
 
-                except ValueError:
+                except StopIteration:
 
                     index = 1
 
@@ -412,11 +417,31 @@ def normalize_pagination_url(
 def pagination_url_identity(
     url: str | None,
 ) -> str:
+    """Normalize URL identity without changing path or query case."""
 
     if not url:
         return ""
 
-    return url.rstrip("/").casefold()
+    try:
+
+        parts = urlsplit(
+            url.strip()
+        )
+
+        return urlunsplit((
+            parts.scheme.lower(),
+            parts.netloc.lower(),
+            parts.path,
+            parts.query,
+            "",
+        ))
+
+    except (
+        TypeError,
+        ValueError,
+    ):
+
+        return url.strip()
 
 
 def same_pagination_url(
@@ -1424,10 +1449,10 @@ def mark_duplicate_declarations(
         key = (
             declaration.source,
             declaration.relation,
-            (
+            pagination_url_identity(
                 declaration.destination_normalized
                 or declaration.destination_raw
-            ).casefold(),
+            ),
         )
 
         existing = first_seen.get(

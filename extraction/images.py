@@ -321,11 +321,16 @@ def _get_dom_path(
 
                 try:
 
-                    index = siblings.index(
-                        current
-                    ) + 1
+                    index = next(
+                        index
+                        for index, sibling in enumerate(
+                            siblings,
+                            start=1,
+                        )
+                        if sibling is current
+                    )
 
-                except ValueError:
+                except StopIteration:
 
                     index = 1
 
@@ -600,83 +605,78 @@ def parse_srcset(
     """
     Parse srcset into individual candidate records.
 
-    Supports:
-    - Width descriptors: 320w, 640w.
-    - Density descriptors: 1x, 2x.
-    - Candidates without descriptors.
-
-    Data URLs containing commas are treated cautiously.
-    The original srcset is always preserved by the caller.
+    Supports width and density descriptors, candidates without
+    descriptors, and data URLs that contain commas.
     """
 
     if not value or not value.strip():
         return []
 
-    candidates = []
-
-    # The standard srcset grammar is unusual because data
-    # URLs may contain commas. This parser recognizes common
-    # candidate boundaries while retaining the raw value.
-
     tokens = []
+    position = 0
+    length = len(value)
 
-    current = []
+    while position < length:
 
-    in_data_url = False
+        # Skip whitespace and empty candidate separators.
+        while position < length and (
+            value[position].isspace()
+            or value[position] == ","
+        ):
+            position += 1
 
-    for character in value:
+        if position >= length:
+            break
 
-        if not current and character.isspace():
+        # Collect the URL, including commas inside data URLs.
+        url_start = position
+
+        while position < length and not value[position].isspace():
+            position += 1
+
+        raw_url = value[url_start:position]
+        trailing_comma = raw_url.endswith(",")
+        url = raw_url.rstrip(",")
+
+        if not url:
             continue
 
-        if character == "," and not in_data_url:
+        descriptors = []
 
-            token = "".join(current).strip()
+        # A trailing URL comma ends a candidate without a descriptor.
+        if not trailing_comma:
 
-            if token:
-                tokens.append(token)
+            while position < length:
 
-            current = []
+                while position < length and value[position].isspace():
+                    position += 1
 
-            continue
+                if position >= length:
+                    break
 
-        current.append(character)
+                if value[position] == ",":
+                    position += 1
+                    break
 
-        partial = "".join(current).lstrip().lower()
+                descriptor_start = position
 
-        if partial.startswith("data:"):
-            in_data_url = True
+                while position < length and not (
+                    value[position].isspace()
+                    or value[position] == ","
+                ):
+                    position += 1
 
-        if in_data_url and character.isspace():
-            in_data_url = False
+                descriptor = value[descriptor_start:position]
 
-    final_token = "".join(
-        current
-    ).strip()
+                if descriptor:
+                    descriptors.append(descriptor)
 
-    if final_token:
-        tokens.append(final_token)
+                if position < length and value[position] == ",":
+                    position += 1
+                    break
 
-    for index, token in enumerate(
-        tokens,
-        start=1,
-    ):
-
-        parts = token.split()
-
-        if not parts:
-            continue
-
-        url = parts[0]
-
-        descriptor = (
-            parts[1]
-            if len(parts) > 1
-            else None
-        )
-
+        descriptor = descriptors[0] if descriptors else None
         descriptor_type = None
-
         descriptor_value = None
 
         if descriptor:
@@ -699,8 +699,11 @@ def parse_srcset(
                     else "density"
                 )
 
-        candidates.append({
-            "candidate_index": index,
+        raw_candidate = " ".join(
+            [url, *descriptors]
+        )
+
+        tokens.append({
             "url": url,
             "descriptor": descriptor,
             "descriptor_type": descriptor_type,
@@ -709,7 +712,16 @@ def parse_srcset(
                 descriptor is None
                 or descriptor_type is not None
             ),
-            "raw_candidate": token,
+            "raw_candidate": raw_candidate,
+        })
+
+    candidates = []
+
+    for index, token in enumerate(tokens, start=1):
+
+        candidates.append({
+            "candidate_index": index,
+            **token,
         })
 
     return candidates
@@ -2766,7 +2778,7 @@ def generate_image_diagnostics(
 # ============================================================
 
 def extract_html_images(
-    html: str | bytes,
+    html: str | bytes | None,
     *,
     page_url: str | None,
     page_id: str | None = None,
@@ -3261,7 +3273,7 @@ class ImageExtractor:
             )
 
         source_result = extract_html_images(
-            source_html or "",
+            source_html,
             page_url=page_url,
             page_id=page_id,
             source="source_html",

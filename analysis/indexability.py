@@ -1610,10 +1610,6 @@ class IndexabilityAnalyzer:
         # PARSE DIRECTIVES
         # ----------------------------------------------------
 
-        # ----------------------------------------------------
-        # PARSE DIRECTIVES
-        # ----------------------------------------------------
-
         meta_directives = parse_meta_robots(
             meta_value
         )
@@ -1657,17 +1653,8 @@ class IndexabilityAnalyzer:
             )
 
         # ----------------------------------------------------
-        # SELECT DIRECTIVES APPLICABLE TO THIS USER AGENT
+        # SELECT APPLICABLE DIRECTIVES
         # ----------------------------------------------------
-
-        applicable_directives = select_applicable_directives(
-            all_directives,
-            user_agent=configured_agent,
-        )
-
-        directive_result = interpret_directives(
-            applicable_directives
-        )
 
         applicable_directives = select_applicable_directives(
             all_directives,
@@ -1977,6 +1964,7 @@ class IndexabilityAnalyzer:
             if extraction_status in {
                 "failed",
                 "error",
+                "fetch_failed",
             }:
 
                 status = "unknown"
@@ -1984,8 +1972,8 @@ class IndexabilityAnalyzer:
                 is_indexable = None
 
                 reasons.append(
-                    "Page extraction failed; required "
-                    "indexability evidence may be incomplete."
+                    "Page extraction or fetching failed; "
+                    "required indexability evidence may be incomplete."
                 )
 
             elif extraction_status in {
@@ -2001,6 +1989,28 @@ class IndexabilityAnalyzer:
                     "Page extraction is partial. "
                     "Missing directives cannot safely be "
                     "interpreted as an absence of noindex."
+                )
+
+            elif extraction_status in {
+                "not_started",
+                "not_run",
+                "pending",
+                "skipped",
+            }:
+
+                status = "unknown"
+
+                is_indexable = None
+
+                reasons.append(
+                    "Page extraction has not been completed. "
+                    "The absence of a noindex directive "
+                    "cannot yet be established."
+                )
+
+                warnings.append(
+                    "Indexability analysis requires completed "
+                    "HTML extraction evidence."
                 )
 
             elif (
@@ -2030,6 +2040,12 @@ class IndexabilityAnalyzer:
                 status = "indexable"
 
                 is_indexable = True
+
+                reasons.append(
+                    "Successful HTTP response with no "
+                    "applicable noindex directive in the "
+                    "available evidence."
+                )
 
                 reasons.append(
                     "Successful HTTP response with no "
@@ -2535,17 +2551,68 @@ def analyze_indexability(
     *,
     user_agent: str = "SEOAuditorBot",
     robots_result: Any = None,
+    robots_results: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Analyze one page and return a dictionary."""
+    """
+    Analyze one page or multiple pages.
+
+    Single-page input:
+        Returns one normalized indexability result.
+
+    Iterable input:
+        Returns normalized results and an aggregate summary.
+
+    robots_result:
+        Optional robots permission for one page.
+
+    robots_results:
+        Optional mapping of page IDs or URLs to robots
+        permission observations for batch analysis.
+    """
 
     analyzer = IndexabilityAnalyzer(
         user_agent=user_agent
     )
 
-    return analyzer.analyze(
+    # --------------------------------------------------------
+    # SINGLE-PAGE ANALYSIS
+    # --------------------------------------------------------
+
+    if (
+        isinstance(page, Mapping)
+        or page is None
+        or isinstance(page, (str, bytes, bytearray))
+        or not isinstance(page, Iterable)
+    ):
+
+        return analyzer.analyze(
+            page,
+            robots_result=robots_result,
+        ).to_dict()
+
+    # --------------------------------------------------------
+    # BATCH ANALYSIS
+    # --------------------------------------------------------
+
+    results = analyzer.analyze_many(
         page,
-        robots_result=robots_result,
-    ).to_dict()
+        robots_results=robots_results,
+    )
+
+    normalized_results = [
+        item.to_dict()
+        for item in results
+    ]
+
+    summary = summarize_indexability(
+        results
+    )
+
+    return {
+        "results": normalized_results,
+        "summary": summary.to_dict(),
+        "total_pages": len(normalized_results),
+    }
 
 
 def analyze_pages(

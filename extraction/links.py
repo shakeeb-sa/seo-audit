@@ -352,11 +352,16 @@ def _get_dom_path(
 
                 try:
 
-                    index = siblings.index(
-                        current
-                    ) + 1
+                    index = next(
+                        index
+                        for index, sibling in enumerate(
+                            siblings,
+                            start=1,
+                        )
+                        if sibling is current
+                    )
 
-                except ValueError:
+                except StopIteration:
 
                     index = 1
 
@@ -582,7 +587,7 @@ def normalize_destination_url(
             doseq=True,
         )
 
-    elif sort_query_parameters and query:
+    if sort_query_parameters and query:
 
         parameters = parse_qsl(
             query,
@@ -2420,7 +2425,7 @@ def generate_link_diagnostics(
 # ============================================================
 
 def extract_html_links(
-    html: str | bytes,
+    html: str | bytes | None,
     *,
     page_url: str | None,
     page_id: str | None = None,
@@ -2884,7 +2889,7 @@ class LinkExtractor:
             )
 
         source_result = extract_html_links(
-            source_html or "",
+            source_html,
             page_url=page_url,
             page_id=page_id,
             source="source_html",

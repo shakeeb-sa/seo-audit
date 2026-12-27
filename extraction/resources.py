@@ -391,11 +391,16 @@ def _get_dom_path(
 
                 try:
 
-                    index = siblings.index(
-                        current
-                    ) + 1
+                    index = next(
+                        index
+                        for index, sibling in enumerate(
+                            siblings,
+                            start=1,
+                        )
+                        if sibling is current
+                    )
 
-                except ValueError:
+                except StopIteration:
 
                     index = 1
 
@@ -573,7 +578,16 @@ def resolve_resource_url(
 
             port = parsed.port
 
-            netloc = hostname.lower()
+            normalized_hostname = hostname.lower()
+
+            # IPv6 hostnames must retain square brackets
+            # when constructing a normalized URL.
+            if ":" in normalized_hostname:
+                normalized_hostname = (
+                    f"[{normalized_hostname}]"
+                )
+
+            netloc = normalized_hostname
 
             if port is not None:
 
@@ -754,75 +768,100 @@ def parse_srcset(
     value: str | None,
 ) -> list[dict[str, Any]]:
     """
-    Parse common srcset candidate formats.
+    Parse srcset candidates, including data URLs containing commas.
 
-    Preserves raw candidate strings and descriptors.
+    Preserves candidate order, raw candidate strings and descriptors.
     """
 
     if not value:
         return []
 
     candidates = []
+    position = 0
+    length = len(value)
 
-    # Data URLs can contain commas. This parser preserves
-    # data URL content rather than blindly splitting commas.
+    while position < length:
 
-    tokens = []
+        # Skip whitespace and candidate separators.
+        while position < length and (
+            value[position].isspace()
+            or value[position] == ","
+        ):
+            position += 1
 
-    current = []
+        if position >= length:
+            break
 
-    in_data_url = False
+        candidate_start = position
 
-    for character in value:
+        # A URL continues until whitespace. Commas inside
+        # data URLs must not be treated as separators here.
+        url_start = position
 
-        if not current and character.isspace():
+        while (
+            position < length
+            and not value[position].isspace()
+        ):
+            position += 1
+
+        raw_url = value[url_start:position]
+
+        # A trailing comma means the URL has no descriptor.
+        trailing_comma = raw_url.endswith(",")
+
+        url = raw_url.rstrip(",")
+
+        if not url:
             continue
 
-        if character == "," and not in_data_url:
+        descriptors = []
 
-            token = "".join(current).strip()
+        if not trailing_comma:
 
-            if token:
-                tokens.append(token)
+            # Collect descriptors until the next candidate comma.
+            while position < length:
 
-            current = []
+                while (
+                    position < length
+                    and value[position].isspace()
+                ):
+                    position += 1
 
-            continue
+                if position >= length:
+                    break
 
-        current.append(character)
+                if value[position] == ",":
+                    position += 1
+                    break
 
-        partial = "".join(
-            current
-        ).lstrip().lower()
+                descriptor_start = position
 
-        if partial.startswith("data:"):
-            in_data_url = True
+                while (
+                    position < length
+                    and not value[position].isspace()
+                    and value[position] != ","
+                ):
+                    position += 1
 
-        if in_data_url and character.isspace():
-            in_data_url = False
+                descriptor_value = value[
+                    descriptor_start:position
+                ]
 
-    final = "".join(
-        current
-    ).strip()
+                if descriptor_value:
+                    descriptors.append(
+                        descriptor_value
+                    )
 
-    if final:
-        tokens.append(final)
-
-    for index, token in enumerate(
-        tokens,
-        start=1,
-    ):
-
-        parts = token.split()
-
-        if not parts:
-            continue
-
-        url = parts[0]
+                if (
+                    position < length
+                    and value[position] == ","
+                ):
+                    position += 1
+                    break
 
         descriptor = (
-            parts[1]
-            if len(parts) > 1
+            descriptors[0]
+            if descriptors
             else None
         )
 
@@ -837,11 +876,11 @@ def parse_srcset(
         )
 
         descriptor_type = None
-        descriptor_value = None
+        parsed_descriptor_value = None
 
         if match:
 
-            descriptor_value = float(
+            parsed_descriptor_value = float(
                 match.group(1)
             )
 
@@ -851,17 +890,21 @@ def parse_srcset(
                 else "density"
             )
 
+        raw_candidate = value[
+            candidate_start:position
+        ].strip().rstrip(",")
+
         candidates.append({
-            "candidate_index": index,
+            "candidate_index": len(candidates) + 1,
             "url": url,
             "descriptor": descriptor,
             "descriptor_type": descriptor_type,
-            "descriptor_value": descriptor_value,
+            "descriptor_value": parsed_descriptor_value,
             "valid_descriptor": (
                 descriptor is None
                 or descriptor_type is not None
             ),
-            "raw_candidate": token,
+            "raw_candidate": raw_candidate,
         })
 
     return candidates
