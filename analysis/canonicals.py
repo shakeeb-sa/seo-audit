@@ -966,7 +966,7 @@ def collect_canonical_declarations(
                     extract_html_canonicals(item)
                 )
 
-            http_declarations_added = True
+                http_declarations_added = True
 
     # --------------------------------------------------------
     # HTTP HEADER FALLBACK
@@ -2001,6 +2001,7 @@ class CanonicalAnalyzer:
                 candidate = get_value(
                     page,
                     "final_url",
+                    "requested_url",
                     "normalized_url",
                     "url",
                     default=key,
@@ -2029,6 +2030,7 @@ class CanonicalAnalyzer:
                 candidate = get_value(
                     page,
                     "final_url",
+                    "requested_url",
                     "normalized_url",
                     "url",
                 )
@@ -2830,6 +2832,22 @@ class CanonicalAnalyzer:
 
         return results
 
+
+def detect_canonical_chain(
+    start_url: str,
+    pages_by_url: Mapping[str, Any],
+    *,
+    max_depth: int = 100,
+) -> dict[str, Any]:
+    """
+    Public wrapper for canonical chain and loop detection.
+    """
+
+    return CanonicalAnalyzer.detect_canonical_chain(
+        start_url,
+        pages_by_url,
+        max_depth=max_depth,
+    )
 
 # ============================================================
 # SUMMARY AGGREGATION

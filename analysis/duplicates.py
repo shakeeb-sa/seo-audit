@@ -217,13 +217,13 @@ def get_value(
     *names: str,
     default: Any = None,
 ) -> Any:
-    """Read a field from a dictionary or object."""
+    """Read the first available non-None field."""
 
     if isinstance(obj, Mapping):
 
         for name in names:
 
-            if name in obj:
+            if name in obj and obj[name] is not None:
                 return obj[name]
 
     for name in names:
@@ -497,6 +497,8 @@ def extract_page_identity(
 
     content_hash = get_value(
         page,
+        "main_content_hash",
+        "normalized_main_content_hash",
         "content_hash",
         "normalized_content_hash",
         default=None,
@@ -1859,10 +1861,7 @@ class DuplicateAnalyzer:
                         "candidate_pairs": len(pairs),
                         "comparisons_verified": verified_count,
                         "comparisons_skipped": 0,
-                        "coverage_incomplete": (
-                            candidate_generation_capped
-                        ),
-                        "comparison_summary": True,
+                        "coverage_incomplete": True,
                     },
                 }
             )
@@ -1878,9 +1877,11 @@ class DuplicateAnalyzer:
                 "details": {
                     "candidate_pairs": len(pairs),
                     "comparisons_verified": verified_count,
+                    "comparisons_skipped": 0,
                     "coverage_incomplete": (
                         candidate_generation_capped
                     ),
+                    "comparison_summary": True,
                 },
             }
         )
@@ -1889,17 +1890,6 @@ class DuplicateAnalyzer:
             records,
             comparisons,
             comparison_method="minhash_lsh_verified_jaccard",
-        )
-
-        diagnostics.append(
-            {
-                "stage": "near_duplicate_content",
-                "severity": "info",
-                "message": (
-                    f"MinHash/LSH generated {len(pairs)} candidate "
-                    f"pairs; {verified_count} were verified."
-                ),
-            }
         )
 
         return (
@@ -2051,6 +2041,7 @@ class DuplicateAnalyzer:
                     "coverage_incomplete": bool(
                         comparisons_skipped
                     ),
+                    "comparison_summary": True,
                 },
             }
         )
@@ -2299,7 +2290,7 @@ class DuplicateAnalyzer:
     @staticmethod
     def _build_page_statistics(
         records: Sequence[dict[str, Any]],
-        groups: Sequence[DuplicateGroup],
+        groups: Sequence[DuplicateGroup | Mapping[str, Any]],
     ) -> list[dict[str, Any]]:
 
         statistics = {
@@ -2315,9 +2306,41 @@ class DuplicateAnalyzer:
 
         for group in groups:
 
-            for member in group.members:
+            if isinstance(group, Mapping):
 
-                page_id = member["page_id"]
+                members = group.get(
+                    "members",
+                    [],
+                )
+
+                duplicate_type = group.get(
+                    "duplicate_type"
+                )
+
+            else:
+
+                members = group.members
+                duplicate_type = group.duplicate_type
+
+            for member in members:
+
+                if isinstance(member, Mapping):
+
+                    page_id = member.get(
+                        "page_id"
+                    )
+
+                else:
+
+                    page_id = get_value(
+                        member,
+                        "page_id",
+                    )
+
+                if page_id is None:
+                    continue
+
+                page_id = str(page_id)
 
                 if page_id not in statistics:
                     continue
@@ -2326,9 +2349,11 @@ class DuplicateAnalyzer:
 
                 stats["duplicate_group_count"] += 1
 
-                stats["duplicate_types"].append(
-                    group.duplicate_type
-                )
+                if duplicate_type is not None:
+
+                    stats["duplicate_types"].append(
+                        duplicate_type
+                    )
 
                 stats["is_duplicate"] = True
 

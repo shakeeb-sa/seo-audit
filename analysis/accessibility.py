@@ -2087,6 +2087,15 @@ class AccessibilityAnalyzer:
 
             sampled = True
 
+        # Preserve diagnostics generated before page processing.
+        # analyze_page() resets its own diagnostic list for each page,
+        # so crawl-level diagnostics must be stored separately.
+
+        crawl_diagnostics = [
+            item.to_dict()
+            for item in self._diagnostics
+        ]
+
         page_results = []
 
         for record in page_records:
@@ -2150,37 +2159,38 @@ class AccessibilityAnalyzer:
                     result.to_dict()
                 )
 
-                # Keep page diagnostics in the crawl-level
-                # diagnostic list with explicit page references.
+                # Preserve diagnostics from every analyzed page.
+                # Do not store them in self._diagnostics because
+                # analyze_page() resets that list on each call.
 
-                for diagnostic in result.diagnostics:
+                remaining_slots = (
+                    self.config.max_diagnostics
+                    - len(crawl_diagnostics)
+                )
 
-                    if len(self._diagnostics) >= self.config.max_diagnostics:
-                        break
+                if remaining_slots > 0:
 
-                    self._diagnostics.append(
-                        AccessibilityDiagnostic(
-                            code=diagnostic["code"],
-                            severity=diagnostic["severity"],
-                            message=diagnostic["message"],
-                            page_url=diagnostic["page_url"],
-                            rule_id=diagnostic["rule_id"],
-                            evidence=diagnostic["evidence"],
-                        )
+                    crawl_diagnostics.extend(
+                        result.diagnostics[:remaining_slots]
                     )
 
             except Exception as exc:
 
-                self._add_diagnostic(
-                    "accessibility_page_analysis_failed",
-                    "error",
-                    "Accessibility analysis failed for a page.",
-                    page_url=normalize_url(url),
-                    evidence={
-                        "page_id": page_id,
-                        "error": str(exc),
-                    },
-                )
+                if len(crawl_diagnostics) < self.config.max_diagnostics:
+
+                    crawl_diagnostics.append({
+                        "code": "accessibility_page_analysis_failed",
+                        "severity": "error",
+                        "message": (
+                            "Accessibility analysis failed for a page."
+                        ),
+                        "page_url": normalize_url(url),
+                        "rule_id": None,
+                        "evidence": {
+                            "page_id": page_id,
+                            "error": str(exc),
+                        },
+                    })
 
                 page_results.append(
                     self._empty_page_result(
@@ -2323,10 +2333,7 @@ class AccessibilityAnalyzer:
             minor_violations=impact_counts["minor"],
             page_results=page_results,
             aggregate_summary=aggregate_summary,
-            diagnostics=[
-                item.to_dict()
-                for item in self._diagnostics
-            ],
+            diagnostics=crawl_diagnostics,
             configuration=self.configuration(),
             generated_at=current_timestamp(),
         )

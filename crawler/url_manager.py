@@ -202,6 +202,41 @@ URL_STATES = frozenset({
     "rejected",
 })
 
+CRAWL_STATES = frozenset({
+    "discovered",
+    "queued",
+    "started",
+    "completed",
+    "failed",
+    "skipped",
+})
+
+CRAWL_STATE_TRANSITIONS = {
+    "discovered": frozenset({
+        "queued",
+        "started",
+        "failed",
+        "skipped",
+    }),
+    "queued": frozenset({
+        "started",
+        "failed",
+        "skipped",
+    }),
+    "started": frozenset({
+        "completed",
+        "failed",
+        "skipped",
+    }),
+    "completed": frozenset(),
+    "failed": frozenset({
+        "queued",
+    }),
+    "skipped": frozenset({
+        "queued",
+    }),
+}
+
 
 # ============================================================
 # EXCEPTIONS
@@ -288,16 +323,12 @@ class URLDecision:
 
 @dataclass(slots=True)
 class URLRecord:
-    """Internal state for a discovered URL."""
+    """Persistent crawl inventory state for one canonical URL identity."""
 
     original_url: str
-
     normalized_url: str
-
     depth: int
-
     source: str
-
     parent_url: str | None
 
     status: str = "accepted"
@@ -306,17 +337,36 @@ class URLRecord:
 
     warnings: list[str] = field(default_factory=list)
 
+    canonical_identity_url: str | None = None
+
+    crawl_state: str = "discovered"
+
+    crawl_state_reason: str | None = None
+
+    discovery_sources: list[dict[str, Any]] = field(
+        default_factory=list
+    )
+
     def to_dict(self) -> dict[str, Any]:
-        """Return a serializable URL record."""
+        """Return a serializable URL record with full discovery provenance."""
 
         return {
             "original_url": self.original_url,
             "normalized_url": self.normalized_url,
+            "canonical_identity_url": (
+                self.canonical_identity_url or self.normalized_url
+            ),
             "depth": self.depth,
             "source": self.source,
             "parent_url": self.parent_url,
             "status": self.status,
+            "crawl_state": self.crawl_state,
+            "crawl_state_reason": self.crawl_state_reason,
             "discovered_count": self.discovered_count,
+            "discovery_sources": [
+                dict(item)
+                for item in self.discovery_sources
+            ],
             "warnings": list(self.warnings),
         }
 
@@ -375,12 +425,19 @@ def _as_list(
     if isinstance(value, str):
         return [value]
 
-    if isinstance(value, (list, tuple, set, frozenset)):
+    if isinstance(value, (bytes, bytearray, Mapping)):
+        raise URLConfigurationError(
+            f"{field_name} must be a string or iterable of values."
+        )
+
+    try:
         return list(value)
 
-    raise URLConfigurationError(
-        f"{field_name} must be a string or collection."
-    )
+    except TypeError as exc:
+
+        raise URLConfigurationError(
+            f"{field_name} must be a string or iterable of values."
+        ) from exc
 
 
 def _as_bool(
@@ -493,23 +550,23 @@ class URLManager:
 
         self._source_counts: Counter[str] = Counter()
 
+        self._discovery_source_counts: Counter[str] = Counter()
+
         self._reason_counts: Counter[str] = Counter()
 
         self._statistics: Counter[str] = Counter()
 
         self._configure()
 
-        supplied_seeds = (
+        supplied_seeds = _as_list(
             seed_urls
             if seed_urls is not None
-            else _as_list(
-                _read_setting(
-                    self.settings,
-                    ("seed_urls", "seed_url", "start_urls"),
-                    [],
-                ),
-                field_name="seed_urls",
-            )
+            else _read_setting(
+                self.settings,
+                ("seed_urls", "seed_url", "start_urls"),
+                [],
+            ),
+            field_name="seed_urls",
         )
 
         configured_domains = (
@@ -2034,7 +2091,21 @@ class URLManager:
 
                 existing.discovered_count += 1
 
+                provenance = {
+                    "original_url": original_url,
+                    "source": source,
+                    "parent_url": parent_url,
+                    "depth": depth,
+                }
+
+                if provenance not in existing.discovery_sources:
+
+                    existing.discovery_sources.append(provenance)
+
+                    self._discovery_source_counts[source] += 1
+
                 if depth < existing.depth:
+
                     existing.depth = depth
 
                     if parent_url:
@@ -2046,7 +2117,11 @@ class URLManager:
 
                 return URLDecision(
                     crawlable=False,
-                    status="visited" if existing.status == "visited" else "duplicate",
+                    status=(
+                        "visited"
+                        if existing.status == "visited"
+                        else "duplicate"
+                    ),
                     reason="duplicate_normalized_url",
                     original_url=original_url,
                     normalized_url=existing.normalized_url,
@@ -2058,6 +2133,9 @@ class URLManager:
                         "existing_depth": existing.depth,
                         "existing_source": existing.source,
                         "discovered_count": existing.discovered_count,
+                        "discovery_sources_count": len(
+                            existing.discovery_sources
+                        ),
                     },
                 )
 
@@ -2086,15 +2164,26 @@ class URLManager:
             record = URLRecord(
                 original_url=original_url,
                 normalized_url=resolved_url,
+                canonical_identity_url=identity_url,
                 depth=depth,
                 source=source,
                 parent_url=parent_url,
+                discovery_sources=[
+                    {
+                        "original_url": original_url,
+                        "source": source,
+                        "parent_url": parent_url,
+                        "depth": depth,
+                    }
+                ],
                 warnings=list(warnings),
             )
 
             self._records[identity_url] = record
 
             self._source_counts[source] += 1
+
+            self._discovery_source_counts[source] += 1
 
             self._statistics["accepted"] += 1
 
@@ -2159,21 +2248,104 @@ class URLManager:
         return "." + final_segment.rsplit(".", 1)[-1].lower()
 
     # ========================================================
-    # VISIT STATE
+    # VISIT AND CRAWL STATE
     # ========================================================
+
+    def set_crawl_state(
+        self,
+        url: str,
+        state: str,
+        *,
+        reason: str | None = None,
+    ) -> bool:
+        """Update the lifecycle state of a previously accepted URL."""
+
+        if state not in CRAWL_STATES:
+
+            raise ValueError(
+                f"Unsupported crawl state: {state!r}. "
+                f"Expected one of {sorted(CRAWL_STATES)}."
+            )
+
+        try:
+            normalized = self.normalize(url)
+            identity = self._identity_url(normalized)
+
+        except Exception:
+            return False
+
+        with self._lock:
+
+            record = self._records.get(identity)
+
+            if record is None:
+                return False
+
+            current = record.crawl_state
+
+            if (
+                current != state
+                and state not in CRAWL_STATE_TRANSITIONS[current]
+            ):
+
+                raise URLManagerError(
+                    f"Invalid crawl-state transition for {normalized!r}: "
+                    f"{current!r} -> {state!r}."
+                )
+
+            record.crawl_state = state
+            record.crawl_state_reason = reason
+
+            return True
+
+    def mark_queued(self, url: str) -> bool:
+        """Mark a discovered URL as waiting in the crawl queue."""
+
+        return self.set_crawl_state(url, "queued")
+
+    def mark_started(self, url: str) -> bool:
+        """Mark a queued URL as having started processing."""
+
+        return self.set_crawl_state(url, "started")
+
+    def mark_completed(self, url: str) -> bool:
+        """Mark a URL as successfully fetched/processed."""
+
+        return self.set_crawl_state(url, "completed")
+
+    def mark_failed(
+        self,
+        url: str,
+        reason: str | None = None,
+    ) -> bool:
+        """Mark a URL as failed, retaining the failure reason."""
+
+        return self.set_crawl_state(
+            url,
+            "failed",
+            reason=reason,
+        )
+
+    def mark_skipped(
+        self,
+        url: str,
+        reason: str | None = None,
+    ) -> bool:
+        """Mark a registered URL as skipped, retaining the reason."""
+
+        return self.set_crawl_state(
+            url,
+            "skipped",
+            reason=reason,
+        )
 
     def mark_visited(
         self,
         url: str,
     ) -> bool:
-        """
-        Mark an accepted URL as visited.
-
-        Returns False when the URL was not previously registered.
-        """
+        """Mark an accepted URL as visited; repeated calls are idempotent."""
 
         normalized = self.normalize(url)
-
         identity = self._identity_url(normalized)
 
         with self._lock:
@@ -2183,11 +2355,19 @@ class URLManager:
             if record is None:
                 return False
 
-            record.status = "visited"
+            if record.status != "visited":
 
-            self._visited.add(identity)
+                record.status = "visited"
 
-            self._statistics["visited"] += 1
+                self._visited.add(identity)
+
+                self._statistics["visited"] += 1
+
+            if record.crawl_state != "completed":
+
+                record.crawl_state = "completed"
+
+                record.crawl_state_reason = None
 
             return True
 
@@ -2199,7 +2379,6 @@ class URLManager:
 
         try:
             normalized = self.normalize(url)
-
             identity = self._identity_url(normalized)
 
         except Exception:
@@ -2216,7 +2395,6 @@ class URLManager:
 
         try:
             normalized = self.normalize(url)
-
             identity = self._identity_url(normalized)
 
         except Exception:
@@ -2256,44 +2434,60 @@ class URLManager:
         self,
         *,
         status: str | None = None,
+        crawl_state: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Retrieve all registered URL records."""
+        """Retrieve URL records filtered by admission or crawl state."""
 
         if status is not None and status not in URL_STATES:
+
             raise ValueError(
                 f"Unsupported URL status: {status!r}"
             )
 
+        if crawl_state is not None and crawl_state not in CRAWL_STATES:
+
+            raise ValueError(
+                f"Unsupported crawl state: {crawl_state!r}"
+            )
+
         with self._lock:
 
-            records = [
+            return [
                 record.to_dict()
                 for record in self._records.values()
-                if status is None or record.status == status
+                if (
+                    status is None
+                    or record.status == status
+                )
+                and (
+                    crawl_state is None
+                    or record.crawl_state == crawl_state
+                )
             ]
 
-            return records
-
     def get_pending_urls(self) -> list[str]:
-        """Return accepted URLs that have not been visited."""
+        """Return discovered or queued URLs that have not completed."""
 
         with self._lock:
 
             return [
                 record.normalized_url
                 for record in self._records.values()
-                if record.status == "accepted"
+                if record.crawl_state in {
+                    "discovered",
+                    "queued",
+                }
             ]
 
     def get_visited_urls(self) -> list[str]:
-        """Return normalized URLs already visited."""
+        """Return normalized URLs already visited in registration order."""
 
         with self._lock:
 
             return [
-                self._records[identity].normalized_url
-                for identity in self._visited
-                if identity in self._records
+                record.normalized_url
+                for record in self._records.values()
+                if record.status == "visited"
             ]
 
     def get_rejected_urls(self) -> list[dict[str, Any]]:
@@ -2362,22 +2556,59 @@ class URLManager:
                 for record in self._records.values()
             )
 
+            crawl_state_counts = Counter(
+                record.crawl_state
+                for record in self._records.values()
+            )
+
             return {
-                "allowed_domains": sorted(
-                    self.allowed_domains
-                ),
+                "allowed_domains": sorted(self.allowed_domains),
+
                 "allow_subdomains": self.allow_subdomains,
+
                 "max_urls": self.max_urls,
+
                 "max_depth": self.max_depth,
+
                 "total_registered": len(self._records),
-                "pending": status_counts.get("accepted", 0),
+
+                "pending": (
+                    crawl_state_counts.get("discovered", 0)
+                    + crawl_state_counts.get("queued", 0)
+                ),
+
+                "discovered": crawl_state_counts.get("discovered", 0),
+
+                "queued": crawl_state_counts.get("queued", 0),
+
+                "started": crawl_state_counts.get("started", 0),
+
+                "completed": crawl_state_counts.get("completed", 0),
+
+                "failed": crawl_state_counts.get("failed", 0),
+
+                "skipped": crawl_state_counts.get("skipped", 0),
+
+                "crawl_state_counts": dict(crawl_state_counts),
+
                 "visited": status_counts.get("visited", 0),
+
                 "rejected": len(self._rejected),
+
                 "duplicates": self._statistics["duplicates"],
+
                 "normalized": self._statistics["normalized"],
+
                 "accepted": self._statistics["accepted"],
+
                 "limit_reached": self._statistics["limit_reached"],
+
                 "source_counts": dict(self._source_counts),
+
+                "discovery_source_counts": dict(
+                    self._discovery_source_counts
+                ),
+
                 "reason_counts": dict(self._reason_counts),
             }
 
@@ -2411,6 +2642,8 @@ class URLManager:
             self._pagination_variants.clear()
 
             self._source_counts.clear()
+
+            self._discovery_source_counts.clear()
 
             self._reason_counts.clear()
 

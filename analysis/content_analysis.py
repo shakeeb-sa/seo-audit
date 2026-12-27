@@ -1236,6 +1236,107 @@ def extract_content_record(
         )
 
     # --------------------------------------------------------
+    # CONTENT DATES AND FRESHNESS EVIDENCE
+    # --------------------------------------------------------
+
+    metadata = as_mapping(
+        get_value(
+            page,
+            "metadata",
+            "meta",
+            default={},
+        )
+    )
+
+    structured_data = as_mapping(
+        get_value(
+            page,
+            "structured_data",
+            "schema_data",
+            default={},
+        )
+    )
+
+    published_at = get_value(
+        page,
+        "date_published",
+        "published_at",
+        "datePublished",
+        default=None,
+    )
+
+    if published_at is None:
+
+        published_at = get_value(
+            metadata,
+            "date_published",
+            "published_at",
+            "datePublished",
+            default=None,
+        )
+
+    modified_at = get_value(
+        page,
+        "date_modified",
+        "modified_at",
+        "dateModified",
+        default=None,
+    )
+
+    if modified_at is None:
+
+        modified_at = get_value(
+            metadata,
+            "date_modified",
+            "modified_at",
+            "dateModified",
+            default=None,
+        )
+
+    if modified_at is None:
+
+        modified_at = get_value(
+            page,
+            "last_modified",
+            default=None,
+        )
+
+    if modified_at is None:
+
+        modified_at = get_value(
+            structured_data,
+            "dateModified",
+            "date_modified",
+            default=None,
+        )
+
+    if published_at is None:
+
+        published_at = get_value(
+            structured_data,
+            "datePublished",
+            "date_published",
+            default=None,
+        )
+
+    date_evidence = {
+        "published_at": (
+            str(published_at)
+            if published_at is not None
+            else None
+        ),
+        "modified_at": (
+            str(modified_at)
+            if modified_at is not None
+            else None
+        ),
+        "date_available": (
+            published_at is not None
+            or modified_at is not None
+        ),
+    }
+
+    # --------------------------------------------------------
     # LANGUAGE
     # --------------------------------------------------------
 
@@ -1478,6 +1579,7 @@ def extract_content_record(
         "content_available": bool(
             normalize_text(analysis_content)
         ),
+        "freshness": date_evidence,
     }
 
 
@@ -1537,6 +1639,10 @@ class ContentPageAnalysis:
     extraction_confidence: float | None
 
     diagnostics: list[dict[str, Any]]
+
+    freshness: dict[str, Any] = field(
+        default_factory=dict
+    )
 
     def to_dict(self) -> dict[str, Any]:
 
@@ -1682,6 +1788,72 @@ class ContentAnalyzer:
 
             self.thresholds.update(
                 thresholds
+            )
+
+        integer_thresholds = {
+            "minimum_words",
+            "thin_content_words",
+            "long_content_words",
+            "minimum_paragraphs",
+        }
+
+        numeric_thresholds = {
+            "maximum_average_sentence_words",
+            "minimum_average_sentence_words",
+            "minimum_text_html_ratio",
+        }
+
+        for name in integer_thresholds:
+
+            value = self.thresholds.get(name)
+
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, int)
+                or value < 0
+            ):
+
+                raise ValueError(
+                    f"{name} must be a non-negative integer."
+                )
+
+        for name in numeric_thresholds:
+
+            value = safe_float(
+                self.thresholds.get(name)
+            )
+
+            if value is None or value < 0:
+
+                raise ValueError(
+                    f"{name} must be a non-negative number."
+                )
+
+            self.thresholds[name] = value
+
+        if (
+            self.thresholds["thin_content_words"]
+            > self.thresholds["minimum_words"]
+        ):
+
+            raise ValueError(
+                "thin_content_words cannot exceed minimum_words."
+            )
+
+        if (
+            self.thresholds["minimum_average_sentence_words"]
+            > self.thresholds["maximum_average_sentence_words"]
+        ):
+
+            raise ValueError(
+                "minimum_average_sentence_words cannot exceed "
+                "maximum_average_sentence_words."
+            )
+
+        if self.thresholds["minimum_text_html_ratio"] > 1:
+
+            raise ValueError(
+                "minimum_text_html_ratio cannot exceed 1."
             )
 
         self.keywords = list(
@@ -2007,6 +2179,10 @@ class ContentAnalyzer:
                 "extraction_confidence"
             ],
             diagnostics=diagnostics,
+            freshness=record.get(
+                "freshness",
+                {},
+            ),
         )
 
     # --------------------------------------------------------
@@ -2063,6 +2239,10 @@ class ContentAnalyzer:
                     "message": "Page has no usable extracted content.",
                 }
             ],
+            freshness=record.get(
+                "freshness",
+                {},
+            ),
         ).to_dict()
 
     # --------------------------------------------------------
