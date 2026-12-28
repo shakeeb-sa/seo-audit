@@ -1,0 +1,294 @@
+2. Files remaining to work on
+These are the remaining planned implementation files, grouped by phase.
+
+Phase 4 – Crawler and extraction
+crawler/robots.py
+
+extraction/content.py done
+
+extraction/headings.py done
+
+extraction/hreflang.py done
+
+extraction/images.py done
+
+extraction/links.py done
+
+extraction/metadata.py done
+
+extraction/pagination.py done
+
+extraction/resources.py done
+
+extraction/schema.py done
+
+extraction/technical.py done
+
+config/profiles.py done
+
+platforms/__init__.py done
+
+platforms/base.py done
+
+platforms/detector.py done
+
+platforms/generic.py done
+
+platforms/shopify.py done
+
+platforms/woocommerce.py done
+
+platforms/wordpress.py done
+
+integrations/__init__.py done
+
+integrations/analytics.py done
+
+integrations/google_auth.py done
+
+integrations/search_console.py done
+
+Phase 5 – Analysis
+
+analysis/indexability.py done
+
+analysis/internal_links.py 
+
+analysis/performance.py
+
+analysis/security.py
+
+Also review the completed analysis files for final integration.
+
+Phase 6 – API and application services
+services/__init__.py
+
+services/audit_service.py done
+
+services/task_manager.py done
+
+services/query_service.py done
+
+services/search_service.py done
+
+services/export_service.py done
+
+api/__init__.py done
+
+api/app.py done
+ 
+api/dependencies.py done
+
+api/events.py done
+ 
+api/routes/__init__.py done
+
+api/routes/audits.py done
+
+api/routes/pages.py done
+
+api/routes/links.py done
+
+api/routes/resources.py 
+
+api/routes/findings.py
+
+api/routes/diagnostics.py
+
+api/routes/search.py
+
+api/routes/exports.py
+
+api/routes/settings.py
+
+Phase 7 – Reporting and exports
+reporting/export_manager.py
+
+reporting/static_dashboard.py
+
+reporting/docx_report.py
+
+reporting/pdf_report.py
+
+reporting/zip_report.py
+
+reporting/charts.py
+
+reporting/excel_report.py
+
+reporting/html_report.py
+
+reporting/templates/dashboard.html
+
+storage/excel_writer.py
+
+Phase 8 – React frontend foundation
+frontend/package.json
+
+frontend/package-lock.json
+
+frontend/vite.config.ts
+
+frontend/tsconfig.json
+
+frontend/index.html
+
+frontend/src/main.tsx
+
+frontend/src/App.tsx
+
+frontend/src/app/providers.tsx
+
+frontend/src/app/router.tsx
+
+frontend/src/lib/api-client.ts
+
+frontend/src/lib/query-client.ts
+
+frontend/src/lib/utils.ts
+
+frontend/src/stores/ui-store.ts
+
+frontend/src/types/api.ts
+
+frontend/src/styles/globals.css
+
+frontend/src/components/layout/AppShell.tsx
+
+frontend/src/components/layout/Sidebar.tsx
+
+frontend/src/components/layout/Header.tsx
+
+frontend/src/components/data-table/DataTable.tsx
+
+frontend/src/components/data-table/DataTableToolbar.tsx
+
+frontend/src/components/data-table/DataTablePagination.tsx
+
+frontend/src/components/page-profile/PageProfile.tsx
+
+frontend/src/components/page-profile/ContentReader.tsx
+
+frontend/src/components/page-profile/HtmlInspector.tsx
+
+frontend/src/components/charts/
+
+Phase 9 – Dashboard pages
+All paths below are under frontend/src/features/.
+
+overview/OverviewPage.tsx
+
+crawl/CrawlPage.tsx
+
+pages/PagesPage.tsx
+
+page-comparison/PageComparisonPage.tsx
+
+metadata/MetadataPage.tsx
+
+headings/HeadingsPage.tsx
+
+canonicals/CanonicalsPage.tsx
+
+indexability/IndexabilityPage.tsx
+
+links/LinksPage.tsx
+
+images/ImagesPage.tsx
+
+content/ContentPage.tsx
+
+duplicates/DuplicatesPage.tsx
+
+keywords/KeywordsPage.tsx
+
+sitemaps/SitemapsPage.tsx
+
+robots/RobotsPage.tsx
+
+redirects/RedirectsPage.tsx
+
+schema/SchemaPage.tsx
+
+javascript/JavascriptPage.tsx
+
+mobile/MobilePage.tsx
+
+performance/PerformancePage.tsx
+
+accessibility/AccessibilityPage.tsx
+
+security/SecurityPage.tsx
+
+international/InternationalPage.tsx
+
+publishing/PublishingPage.tsx
+
+ecommerce/EcommercePage.tsx
+
+navigation/NavigationPage.tsx
+
+media/MediaPage.tsx
+
+resources/ResourcesPage.tsx
+
+issues/IssuesPage.tsx
+
+diagnostics/DiagnosticsPage.tsx
+
+exports/ExportsPage.tsx
+
+settings/SettingsPage.tsx
+
+Phase 10 – Terminal launcher
+audit.py
+
+cli/arguments.py
+
+cli/commands.py
+
+scripts/setup.py
+
+scripts/launch.py
+
+Phase 11 – Final checking
+No separate test files will be created, as you instructed.
+
+We will use terminal commands and manual checks to verify:
+
+Python files
+
+Imports
+
+Database
+
+Crawler
+
+Analysis results
+
+API
+
+Exports
+
+Dashboard
+
+Frontend
+
+Complete audit workflow
+
+Phase 12 – Documentation and final cleanup
+README.md
+
+pyproject.toml — planned packaging update
+
+reporting/html_report.py — final compatibility review
+
+reporting/templates/dashboard.html — final compatibility review
+
+.gitignore
+
+utils/logging.py
+
+utils/normalization.py
+
+utils/validators.py
