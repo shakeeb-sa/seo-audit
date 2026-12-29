@@ -1,0 +1,501 @@
+SEO AUDITOR — EXISTING FILES THAT STILL NEED WORK
+Comparison: seo-audit-current.zip vs SEO_Auditor_Complete_Execution_Plan.zip
+
+PROJECT ROOT:
+C:\Users\computer lab\Desktop\audit\seo-audit
+
+IMPORTANT STATUS NOTE
+This report compares the latest source ZIP with the execution plan's file/action registers.
+A ZIP is a snapshot and does not contain Git history or a before/after diff. Therefore,
+it is not possible to prove which existing files you personally modified, or whether a
+planned modification has already been completed, from these two ZIPs alone.
+
+The labels below mean:
+- PRESENT + PLAN SAYS WORK: the file exists in the latest ZIP and the plan specifies
+  a modification, extension, bridge, or validation task. Inspect its current contents
+  before editing; do not blindly repeat work you have already done.
+- PLANNED-NEW FILE ALREADY PRESENT: the file was in the plan's NEW FILES register and
+  is now found in the current ZIP. Do not create it again; validate its implementation.
+- PRESERVE / NO ROUTINE MODIFICATION: the plan says to retain the file, with testing
+  only where stated. Do not rewrite it without a demonstrated defect.
+
+SUMMARY: 44 existing source/config files have an explicit work action;
+58 files from the plan's NEW FILES register are already present;
+67 planned-new files/folders are still missing from the current ZIP.
+
+==============================================================================
+PART 1 — EXISTING FILES THAT THE PLAN SAYS NEED WORK
+==============================================================================
+All paths below exist in the latest seo-audit-current.zip.
+The reason is taken from the execution plan's exact file-action matrix.
+This does NOT mean the work is definitely untouched; check the latest file first.
+
+[Phase 0]
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\.gitignore
+PLAN ACTION: MODIFY
+WHY / REQUIRED WORK: Archive includes bytecode and generated output; keep user audit data out of source control without deleting it.
+
+[Phase 1 / 7]
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\requirements.txt
+PLAN ACTION: MODIFY
+WHY / REQUIRED WORK: Existing source imports dotenv and langdetect but they are not declared; new API and exports need packages.
+
+[Phase 2]
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\config\defaults.py
+PLAN ACTION: MODIFY
+WHY / REQUIRED WORK: Central defaults exist; stale placeholder line at file top.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\config\settings.py
+PLAN ACTION: MODIFY
+WHY / REQUIRED WORK: Existing Pydantic settings/environment/CLI precedence should remain the central settings source.
+
+[Phase 3]
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\extraction\page_data.py
+PLAN ACTION: MODIFY
+WHY / REQUIRED WORK: Central integration seam across extractors.
+
+[Phase 3–4]
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\extraction\content.py
+PLAN ACTION: EXTEND
+WHY / REQUIRED WORK: Existing full-content extraction foundation; make data suitable for rich-text viewer and exports.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\extraction\headings.py
+PLAN ACTION: VALIDATE / EXTEND
+WHY / REQUIRED WORK: Extractor exists; reporting integration needs proof.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\extraction\hreflang.py
+PLAN ACTION: VALIDATE / EXTEND
+WHY / REQUIRED WORK: International extraction foundation exists.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\extraction\images.py
+PLAN ACTION: VALIDATE / EXTEND
+WHY / REQUIRED WORK: Deep image extraction already exists.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\extraction\links.py
+PLAN ACTION: VALIDATE / EXTEND
+WHY / REQUIRED WORK: Link extraction foundation exists.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\extraction\metadata.py
+PLAN ACTION: VALIDATE / EXTEND
+WHY / REQUIRED WORK: Metadata extractor exists; sample dashboard currently fails to surface it clearly.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\extraction\resources.py
+PLAN ACTION: VALIDATE / EXTEND
+WHY / REQUIRED WORK: Resource inventory is already substantial.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\extraction\schema.py
+PLAN ACTION: VALIDATE / EXTEND
+WHY / REQUIRED WORK: Structured data extraction exists.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\extraction\technical.py
+PLAN ACTION: VALIDATE / EXTEND
+WHY / REQUIRED WORK: Technical extraction foundation exists.
+
+[Phase 4]
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\crawler\discovery.py
+PLAN ACTION: EXTEND
+WHY / REQUIRED WORK: Substantial discovery code already exists.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\crawler\fetcher.py
+PLAN ACTION: EXTEND
+WHY / REQUIRED WORK: Existing HTTPX fetcher handles redirects, retries, statuses and diagnostics.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\crawler\renderer.py
+PLAN ACTION: EXTEND
+WHY / REQUIRED WORK: Playwright renderer already captures requests, responses, console and page errors.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\crawler\scheduler.py
+PLAN ACTION: EXTEND
+WHY / REQUIRED WORK: Existing concurrent crawl scheduler is not the excluded recurring-audit feature.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\crawler\url_manager.py
+PLAN ACTION: EXTEND
+WHY / REQUIRED WORK: Existing URL normalisation/scope and record management foundation.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\extraction\pagination.py
+PLAN ACTION: EXTEND
+WHY / REQUIRED WORK: Static pagination exists; dynamic interaction not established.
+
+[Phase 5]
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\analysis\accessibility.py
+PLAN ACTION: VALIDATE / EXTEND
+WHY / REQUIRED WORK: Accessibility analyzer exists; full WCAG certification is not promised.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\analysis\canonicals.py
+PLAN ACTION: VALIDATE / EXTEND
+WHY / REQUIRED WORK: Analyzer exists but accuracy/report integration need validation.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\analysis\content_analysis.py
+PLAN ACTION: EXTEND
+WHY / REQUIRED WORK: Existing content metrics/keyword-topic foundations.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\analysis\duplicates.py
+PLAN ACTION: EXTEND
+WHY / REQUIRED WORK: Datasketch/shingle foundation exists; semantic similarity is not confirmed.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\analysis\indexability.py
+PLAN ACTION: VALIDATE / EXTEND
+WHY / REQUIRED WORK: Existing indexability evidence model.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\analysis\internal_links.py
+PLAN ACTION: EXTEND
+WHY / REQUIRED WORK: NetworkX link graph foundation exists.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\analysis\performance.py
+PLAN ACTION: VALIDATE / EXTEND
+WHY / REQUIRED WORK: Resource timing/performance foundations exist; real-user CWV not available without field data.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\analysis\security.py
+PLAN ACTION: VALIDATE
+WHY / REQUIRED WORK: Passive security foundations exist.
+
+[Phase 8]
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\extraction\custom.py
+PLAN ACTION: EXTEND
+WHY / REQUIRED WORK: CSS/XPath/Regex custom extraction exists; custom JS and management UX are not complete.
+
+[Phase 9]
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\.env.example
+PLAN ACTION: EXTEND
+WHY / REQUIRED WORK: Optional integrations and local settings need documented environment names.
+
+[Phase 10]
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\audit.py
+PLAN ACTION: MODIFY
+WHY / REQUIRED WORK: Current single entry point already handles Python validation, signals and CLI dispatch; extend rather than replace.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\cli\arguments.py
+PLAN ACTION: MODIFY
+WHY / REQUIRED WORK: Current argparse parser supports crawl and report; extend after service contracts exist.
+
+[Phase 12]
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\README.md
+PLAN ACTION: MODIFY
+WHY / REQUIRED WORK: Current README contradicts the actual source modules and sample outputs.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\pyproject.toml
+PLAN ACTION: MODIFY
+WHY / REQUIRED WORK: Current setuptools discovery only includes existing package prefixes.
+
+[Phases 2–10]
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\cli\commands.py
+PLAN ACTION: MODIFY / REFACTOR INCREMENTALLY
+WHY / REQUIRED WORK: Current workflow creates DataManager, discovers, crawls, assembles, analyses and generates Excel/HTML.
+
+[Phase 0–4]
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\crawler\robots.py
+PLAN ACTION: PRESERVE / VALIDATE
+WHY / REQUIRED WORK: Important safety foundation; no wholesale rewrite.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\utils\normalization.py
+PLAN ACTION: PRESERVE / TEST
+WHY / REQUIRED WORK: Shared helpers used by crawler/extractors.
+
+[Phase 2–3]
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\storage\data_manager.py
+PLAN ACTION: KEEP AS COMPATIBILITY LAYER / BRIDGE
+WHY / REQUIRED WORK: Useful assembler/compatibility layer, but it is not persistent SQLite storage.
+
+[Phase 7]
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\storage\excel_writer.py
+PLAN ACTION: PRESERVE / VALIDATE
+WHY / REQUIRED WORK: Substantial reusable writer already exists.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\reporting\charts.py
+PLAN ACTION: PRESERVE / EXTEND
+WHY / REQUIRED WORK: Existing chart dataset builder; frontend chart renderers are new.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\reporting\excel_report.py
+PLAN ACTION: MODIFY
+WHY / REQUIRED WORK: Current Excel generation is substantial and should not be rewritten without parity.
+
+[Phase 3, 6–10]
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\reporting\html_report.py
+PLAN ACTION: MODIFY THEN DEPRECATE ONLY AFTER PARITY
+WHY / REQUIRED WORK: Current Jinja report and JSON companions are valuable fallback; issue classifier mismatch observed.
+
+[OTHER PHASES]
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\analysis\diagnostics.py
+PLAN ACTION: PRESERVE / VALIDATE
+WHY / REQUIRED WORK: Structured diagnostic collector exists and is not the same as SEO issue centre.
+
+FILE: C:\Users\computer lab\Desktop\audit\seo-audit\utils\validators.py
+PLAN ACTION: PRESERVE / TEST
+WHY / REQUIRED WORK: Shared validation foundation.
+
+==============================================================================
+PART 2 — PLANNED-NEW FILES THAT ALREADY EXIST IN THE CURRENT ZIP
+==============================================================================
+These paths are in the plan's NEW FILES register and were found in the current ZIP.
+They have already been created/added to the current codebase. Do not recreate them.
+Their presence alone does not prove that their implementation is complete or tested.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\common.py  [Phase 2]
+  PURPOSE: Shared IDs, enums, timestamps and extraction states.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\audit.py  [Phase 2]
+  PURPOSE: Audit metadata/configuration/status schema.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\page.py  [Phase 2]
+  PURPOSE: Canonical page record.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\link.py  [Phase 2]
+  PURPOSE: Canonical link occurrence/relationship.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\finding.py  [Phase 2]
+  PURPOSE: Issue/opportunity/observation evidence schema.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\diagnostic.py  [Phase 2]
+  PURPOSE: Crawl/extraction/analysis diagnostic schema.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\extraction.py  [Phase 2]
+  PURPOSE: Extraction result state and provenance schema.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\issue_engine.py  [Phase 4–5]
+  PURPOSE: Execute mapped 310-check rule registry against canonical records.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\finding_normalizer.py  [Phase 4–5]
+  PURPOSE: Separate confirmed issues, observations, opportunities, information and diagnostics.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\content_similarity.py  [Phase 4–5]
+  PURPOSE: Paragraph overlap/similarity orchestration using existing duplicate foundations.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\keyword_intelligence.py  [Phase 4–5]
+  PURPOSE: Local on-page keyword/topic extraction and page-to-keyword map.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\config\profiles.py  [Phase 4–5]
+  PURPOSE: Simple/default and advanced audit configuration profiles.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\integrations\__init__.py  [Phase 4–5]
+  PURPOSE: Optional integrations package.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\integrations\google_auth.py  [Phase 4–5]
+  PURPOSE: Optional local Google OAuth/token lifecycle.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\integrations\search_console.py  [Phase 4–5]
+  PURPOSE: Optional GSC query/page metrics integration.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\integrations\analytics.py  [Phase 4–5]
+  PURPOSE: Optional GA4 metrics integration.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\platforms\__init__.py  [Phase 4–5]
+  PURPOSE: Platform adapter package.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\platforms\base.py  [Phase 4–5]
+  PURPOSE: Adapter protocol and extraction contract.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\platforms\detector.py  [Phase 4–5]
+  PURPOSE: CMS/e-commerce detection with confidence and evidence.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\platforms\generic.py  [Phase 4–5]
+  PURPOSE: Generic HTML fallback.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\platforms\wordpress.py  [Phase 4–5]
+  PURPOSE: Public WordPress signal adapter.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\platforms\woocommerce.py  [Phase 4–5]
+  PURPOSE: Public product, price, stock and schema adapter.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\platforms\shopify.py  [Phase 4–5]
+  PURPOSE: Product, collection, blog and page adapter.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\sqlite_store.py  [Phase 3]
+  PURPOSE: SQLite connection, transaction, schema versioning and backups.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\audit_archive.py  [Phase 3]
+  PURPOSE: Create/list/open per-audit folder and manifest.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\migrations\001_initial_schema.sql  [Phase 3]
+  PURPOSE: Initial schema and indexes.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\repositories\__init__.py  [Phase 3]
+  PURPOSE: Repository package.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\repositories\audits.py  [Phase 3]
+  PURPOSE: Audit lifecycle queries.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\repositories\pages.py  [Phase 3]
+  PURPOSE: Page persistence, filtering and pagination.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\repositories\links.py  [Phase 3]
+  PURPOSE: Link and anchor queries.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\repositories\resources.py  [Phase 3]
+  PURPOSE: Images/resources/page-resource queries.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\repositories\findings.py  [Phase 3]
+  PURPOSE: Issue/observation persistence and status updates.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\repositories\diagnostics.py  [Phase 3]
+  PURPOSE: Diagnostic persistence/filtering.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\services\__init__.py  [Phase 6]
+  PURPOSE: Service package.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\services\audit_service.py  [Phase 6]
+  PURPOSE: Create/start/complete/reopen audit orchestration.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\services\task_manager.py  [Phase 6]
+  PURPOSE: In-process background task lifecycle, progress and cancellation.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\services\query_service.py  [Phase 6]
+  PURPOSE: Shared canonical read/query layer for API and exports.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\services\search_service.py  [Phase 6]
+  PURPOSE: Global URL/title/description/issue search.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\services\export_service.py  [Phase 6]
+  PURPOSE: Export jobs and status.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\__init__.py  [Phase 6]
+  PURPOSE: API package.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\app.py  [Phase 6]
+  PURPOSE: FastAPI app factory, lifespan, local static serving.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\dependencies.py  [Phase 6]
+  PURPOSE: Inject repositories and services.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\events.py  [Phase 6]
+  PURPOSE: SSE progress stream.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\__init__.py  [Phase 6]
+  PURPOSE: Route package.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\audits.py  [Phase 6]
+  PURPOSE: Audit list/open/start/cancel/reopen/archive/manual-delete endpoints.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\pages.py  [Phase 6]
+  PURPOSE: Page list/detail/content/HTML evidence endpoints.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\links.py  [Phase 6]
+  PURPOSE: Links/anchor data endpoints.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\resources.py  [Phase 6]
+  PURPOSE: Images/resources endpoints.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\findings.py  [Phase 6]
+  PURPOSE: Issues, observations and status endpoints.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\diagnostics.py  [Phase 6]
+  PURPOSE: Diagnostics endpoints.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\search.py  [Phase 6]
+  PURPOSE: Global search endpoint.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\exports.py  [Phase 6]
+  PURPOSE: Export creation/download endpoints.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\settings.py  [Phase 6]
+  PURPOSE: Validated local settings endpoints.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\reporting\export_manager.py  [Phase 7]
+  PURPOSE: One orchestration point and manifest for all export types.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\reporting\static_dashboard.py  [Phase 7]
+  PURPOSE: Generate direct-open static HTML snapshot and local JS data assets from canonical records.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\reporting\docx_report.py  [Phase 7]
+  PURPOSE: Executive summary, detailed findings and appendices.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\reporting\pdf_report.py  [Phase 7]
+  PURPOSE: Printable PDF using ReportLab Platypus.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\reporting\zip_report.py  [Phase 7]
+  PURPOSE: Package reports, data extracts and manifest.
+
+==============================================================================
+PART 3 — EXISTING FILES THE PLAN SAYS TO PRESERVE OR NOT ROUTINELY MODIFY
+==============================================================================
+These are not part of the normal modification queue. Keep them unless tests reveal
+a specific defect. The plan explicitly excludes the Forms/Conversion audit.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\cli\__init__.py  [PRESERVE]
+  PLAN NOTE: No feature logic.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\config\__init__.py  [PRESERVE]
+  PLAN NOTE: No feature logic.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\crawler\__init__.py  [PRESERVE]
+  PLAN NOTE: No feature logic.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\extraction\forms.py  [PRESERVE / OUT OF SCOPE]
+  PLAN NOTE: Forms audit was explicitly excluded despite this existing extractor.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\extraction\__init__.py  [PRESERVE]
+  PLAN NOTE: No feature logic.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\__init__.py  [PRESERVE]
+  PLAN NOTE: No feature logic.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\__init__.py  [PRESERVE]
+  PLAN NOTE: No feature logic.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\reporting\templates\dashboard.html  [PRESERVE UNTIL REACT PARITY]
+  PLAN NOTE: Current generated report template is not the chosen React frontend.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\reporting\__init__.py  [PRESERVE]
+  PLAN NOTE: No feature logic.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\utils\logging.py  [PRESERVE]
+  PLAN NOTE: Shared logging foundation.
+
+C:\Users\computer lab\Desktop\audit\seo-audit\utils\__init__.py  [PRESERVE]
+  PLAN NOTE: No feature logic.
+
+==============================================================================
+PART 4 — EXECUTION ORDER / WHERE TO CONTINUE
+==============================================================================
+Follow the phase gates in the master execution plan. Do not jump straight to the
+frontend just because its files are missing.
+
+PHASE 0: Baseline, safety, source inventory and regression fixtures.
+PHASE 1: Dependency repair and settings.
+PHASE 2: Canonical domain contracts.
+PHASE 3: SQLite archive and repository integration.
+PHASE 4: Crawl and extraction integration.
+PHASE 5: Analysis and issue correctness.
+PHASE 6: Application services and FastAPI.
+PHASE 7: Unified Excel, DOCX, PDF, CSV and ZIP exports.
+PHASE 8: React foundation and design system.
+PHASE 9: Dashboard feature pages.
+PHASE 10: Terminal launcher and local lifecycle.
+PHASE 11: Full regression, performance and security testing.
+PHASE 12: Documentation and controlled retirement of legacy dashboard only after parity.
+
+For the next file-by-file editing session, the previously agreed continuation point is:
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\duplicates.py
+
+Before changing it, inspect the exact current version in seo-audit-current.zip and
+compare it with any work you have already applied. If the planned change is already
+implemented correctly, mark it complete and move to the next unfinished task.
+
+==============================================================================
+PART 5 — LIMITATION: WHAT CANNOT BE CONFIRMED FROM THESE TWO ZIP FILES
+==============================================================================
+The plan ZIP contains the action matrix and the source archive inventory, but it does
+not provide a complete original copy of every source file or a Git commit/diff history.
+Consequently, this report cannot label each existing file as 'you modified it' or
+'you never modified it' with certainty. It instead identifies (1) files present now
+that the plan says need work, and (2) plan-new files that have appeared in the current
+codebase. To prove completed modifications, compare the current files with a dated
+pre-work source ZIP or provide the Git repository/history.
+
+END OF REPORT
