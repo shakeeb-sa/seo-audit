@@ -1143,7 +1143,11 @@ def _extract_nested_link_records(
         default=None,
     )
 
-    if not _as_record_list(direct_links):
+    records = _as_record_list(
+        direct_links
+    )
+
+    if not records:
 
         direct_links = get_value(
             wrapper,
@@ -1153,9 +1157,9 @@ def _extract_nested_link_records(
             default=None,
         )
 
-    records = _as_record_list(
-        direct_links
-    )
+        records = _as_record_list(
+            direct_links
+        )
 
     if records:
         selected_records = records
@@ -1799,6 +1803,34 @@ class InternalLinkAnalyzer:
 
             url = normalized["url"]
 
+            # Apply the same URL identity settings to page records
+            # that are applied later to link source/destination URLs.
+            if not self.include_query_parameters:
+
+                url = self._without_query(
+                    url
+                )
+
+            else:
+
+                url = normalize_url(
+                    url,
+                    remove_tracking_parameters=self.remove_tracking_parameters,
+                    sort_query_parameters=self.sort_query_parameters,
+                )
+
+            if not url:
+
+                self._add_diagnostic(
+                    "invalid_normalized_page_url",
+                    "warning",
+                    "Page URL could not be normalized using the configured URL identity settings.",
+                )
+
+                continue
+
+            normalized["url"] = url
+
             if url in page_by_url:
 
                 self._add_diagnostic(
@@ -1876,14 +1908,35 @@ class InternalLinkAnalyzer:
         # PREPARE SEEDS
         # ----------------------------------------------------
 
-        seeds = set(
+        seeds = set()
+
+        configured_seeds = list(
             self.seed_urls
         )
 
         if self.root_url:
-            seeds.add(
+            configured_seeds.append(
                 self.root_url
             )
+
+        for seed in configured_seeds:
+
+            if not self.include_query_parameters:
+
+                normalized_seed = self._without_query(
+                    seed
+                )
+
+            else:
+
+                normalized_seed = normalize_url(
+                    seed,
+                    remove_tracking_parameters=self.remove_tracking_parameters,
+                    sort_query_parameters=self.sort_query_parameters,
+                )
+
+            if normalized_seed:
+                seeds.add(normalized_seed)
 
         for page in normalized_pages:
 

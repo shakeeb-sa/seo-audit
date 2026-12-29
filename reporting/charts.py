@@ -221,6 +221,7 @@ FIELD_ALIASES = {
 
     "category": (
         "category",
+        "category_id",
         "feature_category",
         "issue_category",
         "rule_category",
@@ -1005,21 +1006,31 @@ def is_actionable_finding(
     finding: Mapping[str, Any],
 ) -> bool:
     """
-    Identify explicitly recorded, evidence-backed SEO issues.
+    Identify explicitly classified, evidence-backed SEO issues.
 
-    Analysis results, informational observations and records
-    with insufficient evidence are not confirmed issues.
+    The canonical confirmed_issue type is supported alongside
+    legacy issue types. Analysis results, opportunities,
+    observations, informational records, diagnostics and
+    unverified records are never promoted to confirmed issues.
     """
 
     record_type = normalize_text(
-        finding.get("record_type")
+        finding.get("record_type") or finding.get("finding_type")
     ).casefold()
 
-    if record_type == "analysis_result":
+    if record_type in {
+        "analysis_result",
+        "opportunity",
+        "observation",
+        "informational",
+        "diagnostic",
+        "unverified",
+    }:
         return False
 
     explicit_issue = (
         record_type in {
+            "confirmed_issue",
             "issue",
             "finding",
             "seo_issue",
@@ -1034,18 +1045,22 @@ def is_actionable_finding(
     title = get_first_present(
         finding,
         (
+            "rule_name",
             "issue_title",
             "title",
             "finding_title",
             "name",
+            "rule_id",
         ),
     )
 
     category = get_first_present(
         finding,
         (
+            "category_id",
             "category",
             "issue_category",
+            "rule_category",
         ),
     )
 
@@ -1053,23 +1068,24 @@ def is_actionable_finding(
         finding.get("severity")
     ).casefold()
 
-    evidence = finding.get(
-        "evidence"
-    )
+    evidence = finding.get("evidence")
 
     recommendation = get_first_present(
         finding,
         (
-            "recommendation",
             "recommended_action",
+            "recommendation",
             "fix",
         ),
     )
 
-    affected_url = get_first_present(
+    affected_entity = get_first_present(
         finding,
         (
+            "entity_id",
+            "affected_entity_id",
             "url",
+            "entity_url",
             "page_url",
             "affected_url",
             "page_id",
@@ -1078,6 +1094,9 @@ def is_actionable_finding(
 
     site_wide = (
         finding.get("site_wide") is True
+        or normalize_text(
+            finding.get("entity_type")
+        ).casefold() == "site"
     )
 
     return bool(
@@ -1091,7 +1110,7 @@ def is_actionable_finding(
         }
         and evidence
         and recommendation
-        and (affected_url or site_wide)
+        and (affected_entity or site_wide)
     )
 
 # ============================================================
@@ -1889,26 +1908,60 @@ class ChartDataBuilder:
             "indexability"
         )
 
+        dataset_name = self.registry.actual_name(
+            "indexability"
+        )
+
+        # Some analysis modules store indexability results in
+        # the canonical findings dataset rather than a separate
+        # indexability dataset. Use only records with an actual
+        # indexability value; do not count unrelated findings.
         if records is None:
 
-            pages = self.registry.get(
-                "pages"
+            findings = self.registry.get(
+                "findings"
             )
 
-            records = pages
+            indexability_findings = []
 
-            if records is None:
-                return
+            for record in findings or []:
+
+                has_indexability_value = any(
+                    get_first_present(record, (field_name,)) is not None
+                    for field_name in (
+                        "indexability_status",
+                        "indexability",
+                        "is_indexable",
+                        "indexable",
+                    )
+                )
+
+                if has_indexability_value:
+                    indexability_findings.append(record)
+
+            if indexability_findings:
+
+                records = indexability_findings
+
+                dataset_name = self.registry.actual_name(
+                    "findings"
+                )
+
+        # Retain the existing page-dataset fallback when neither
+        # a dedicated indexability dataset nor finding records
+        # contain indexability classifications.
+        if records is None:
+
+            records = self.registry.get(
+                "pages"
+            )
 
             dataset_name = self.registry.actual_name(
                 "pages"
             )
 
-        else:
-
-            dataset_name = self.registry.actual_name(
-                "indexability"
-            )
+        if records is None:
+            return
 
         counts = Counter()
 
@@ -1916,20 +1969,23 @@ class ChartDataBuilder:
 
         for record in records:
 
-            raw = get_field(
-                record,
+            raw = None
+
+            for field_name in (
+                "indexability_status",
                 "indexability",
-            )
+                "is_indexable",
+                "indexable",
+            ):
 
-            if raw is None:
-
-                raw = get_first_present(
+                candidate = get_first_present(
                     record,
-                    (
-                        "is_indexable",
-                        "indexable",
-                    ),
+                    (field_name,),
                 )
+
+                if candidate is not None:
+                    raw = candidate
+                    break
 
             if raw is None:
                 continue
@@ -2668,24 +2724,65 @@ class ChartDataBuilder:
 
         missing_alt = 0
 
-        missing_alt_field = False
+        missing_alt_data_available = False
 
         for image in images:
 
-            alt = get_first_present(
+            missing_flag = get_first_present(
                 image,
                 (
-                    "alt",
-                    "alt_text",
-                    "alt_value",
+                    "alt_missing",
+                    "missing_alt",
                 ),
             )
 
-            if alt is not None:
+            empty_flag = get_first_present(
+                image,
+                (
+                    "alt_empty",
+                    "empty_alt",
+                ),
+            )
 
-                missing_alt_field = True
+            # Explicit extraction flags are authoritative and
+            # distinguish a missing attribute from an empty one.
+            if missing_flag is not None or empty_flag is not None:
 
-                if not normalize_text(alt):
+                missing_alt_data_available = True
+
+                if (
+                    parse_bool(missing_flag) is True
+                    or parse_bool(empty_flag) is True
+                ):
+                    missing_alt += 1
+
+                continue
+
+            alt_fields = {
+                normalize_key(key)
+                for key in image
+            }
+
+            alt_field_names = {
+                "alt",
+                "alt_text",
+                "alt_value",
+            }
+
+            if alt_fields.intersection(alt_field_names):
+
+                missing_alt_data_available = True
+
+                alt = get_first_present(
+                    image,
+                    (
+                        "alt",
+                        "alt_text",
+                        "alt_value",
+                    ),
+                )
+
+                if alt is None or not normalize_text(alt):
                     missing_alt += 1
 
         self._add_metric(
@@ -2700,13 +2797,13 @@ class ChartDataBuilder:
         self._add_metric(
             "images_missing_alt",
             "Images Missing Alt Text",
-            missing_alt if missing_alt_field else None,
+            missing_alt if missing_alt_data_available else None,
             dataset=self.registry.actual_name(
                 "images"
             ),
             limitation=(
                 None
-                if missing_alt_field
+                if missing_alt_data_available
                 else "Image alt fields were not supplied."
             ),
         )
@@ -2943,20 +3040,31 @@ class ChartDataBuilder:
 
         for resource in resources:
 
-            size = safe_float(
-                get_first_present(
-                    resource,
-                    (
-                        "response_bytes",
-                        "transfer_size",
-                        "resource_size_bytes",
-                        "size_bytes",
-                        "content_length",
-                    ),
-                )
-            )
+            size = None
 
-            if size is not None and size >= 0:
+            for field_name in (
+                "transfer_size_bytes",
+                "file_size_bytes",
+                "response_bytes",
+                "transfer_size",
+                "resource_size_bytes",
+                "size_bytes",
+                "content_length",
+                "content_length_header",
+            ):
+
+                candidate = get_first_present(
+                    resource,
+                    (field_name,),
+                )
+
+                parsed_size = safe_float(candidate)
+
+                if parsed_size is not None and parsed_size >= 0:
+                    size = parsed_size
+                    break
+
+            if size is not None:
                 sizes.append(size)
 
         self._add_metric(

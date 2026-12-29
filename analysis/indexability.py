@@ -893,22 +893,25 @@ def parse_bot_specific_meta(
     """
     Parse bot-specific meta directives.
 
-    Example input:
+    Supports:
+    - String values.
+    - Multiple directive values in lists or tuples.
+    - Structured mappings containing content/value.
+    - Repeated values for the same bot.
+
+    Example:
         {
-            "googlebot": "noindex",
+            "googlebot": ["noindex", "nofollow"],
             "bingbot": "nofollow"
         }
     """
 
-    result = {}
+    result: dict[str, list[RobotsDirective]] = {}
 
-    if not isinstance(
-        bot_meta_robots,
-        Mapping,
-    ):
+    if not isinstance(bot_meta_robots, Mapping):
         return result
 
-    for bot, raw_value in bot_meta_robots.items():
+    for bot, raw_values in bot_meta_robots.items():
 
         bot_name = normalize_bot_name(
             bot
@@ -917,11 +920,32 @@ def parse_bot_specific_meta(
         if not bot_name:
             continue
 
-        result[bot_name] = parse_directive_tokens(
-            raw_value,
-            source="bot_meta_robots",
-            user_agent=bot_name,
+        if isinstance(raw_values, Mapping):
+
+            raw_values = raw_values.get(
+                "content",
+                raw_values.get("value", ""),
+            )
+
+        values = (
+            list(raw_values)
+            if isinstance(raw_values, (list, tuple, set))
+            else [raw_values]
         )
+
+        parsed: list[RobotsDirective] = []
+
+        for raw_value in values:
+
+            parsed.extend(
+                parse_directive_tokens(
+                    raw_value,
+                    source="bot_meta_robots",
+                    user_agent=bot_name,
+                )
+            )
+
+        result.setdefault(bot_name, []).extend(parsed)
 
     return result
 
@@ -1058,8 +1082,10 @@ def select_applicable_directives(
     """
     Select the directives that apply to the configured bot.
 
-    Bot-specific rules override general rules for the same
-    directive source when a matching bot-specific group exists.
+    General and wildcard directives apply to every crawler.
+
+    Matching bot-specific rules override general rules from
+    the same directive source.
 
     HTTP and HTML sources are evaluated independently.
     """
@@ -1067,24 +1093,30 @@ def select_applicable_directives(
     general = [
         item
         for item in directives
-        if item.user_agent is None
+        if (
+            item.user_agent is None
+            or normalize_bot_name(item.user_agent) == "*"
+        )
     ]
-
-    configured_names = get_matching_bot_names(
-        user_agent
-    )
 
     specific = [
         item
         for item in directives
-        if item.user_agent in configured_names
+        if (
+            item.user_agent is not None
+            and normalize_bot_name(item.user_agent) != "*"
+            and directive_applies(
+                item,
+                user_agent=user_agent,
+            )
+        )
     ]
 
     if not specific:
         return list(general)
 
-    # For each source, use matching bot-specific directives
-    # instead of the general group where available.
+    # Matching bot-specific directives take precedence over
+    # general directives from the same source.
 
     specific_sources = {
         item.source
@@ -1965,6 +1997,8 @@ class IndexabilityAnalyzer:
                 "failed",
                 "error",
                 "fetch_failed",
+                "parse_failed",
+                "blocked",
             }:
 
                 status = "unknown"
@@ -1972,18 +2006,29 @@ class IndexabilityAnalyzer:
                 is_indexable = None
 
                 reasons.append(
-                    "Page extraction or fetching failed; "
+                    "Page retrieval or extraction failed or was blocked; "
                     "required indexability evidence may be incomplete."
                 )
 
             elif extraction_status in {
                 "partial",
                 "incomplete",
+                "not_started",
+                "not_checked",
+                "not_available",
+                "not_applicable",
+                "pending",
             }:
 
                 status = "unknown"
 
                 is_indexable = None
+
+                reasons.append(
+                    "Indexability extraction is incomplete or has not been "
+                    "performed. Missing directives cannot safely be "
+                    "interpreted as an absence of noindex."
+                )
 
                 reasons.append(
                     "Page extraction is partial. "
@@ -2290,12 +2335,20 @@ class IndexabilityAnalyzer:
         *names: str,
         default: Any = None,
     ) -> Any:
+        """
+        Retrieve the first available non-None value.
+
+        Supports mappings and ordinary objects.
+
+        A present field containing None does not prevent
+        fallback to the next requested field.
+        """
 
         if isinstance(obj, Mapping):
 
             for name in names:
 
-                if name in obj:
+                if name in obj and obj[name] is not None:
                     return obj[name]
 
         for name in names:

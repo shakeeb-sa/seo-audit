@@ -773,7 +773,7 @@ class PerformanceAnalyzer:
             "performance_navigation",
         )
 
-        if isinstance(value, Mapping):
+        if isinstance(value, Mapping) and value:
             return value
 
         extraction_results = get_value(
@@ -1338,29 +1338,23 @@ class PerformanceAnalyzer:
         # NAVIGATION TTFB
         # ----------------------------------------------------
 
-        request_start = timestamps.get(
-            "request_start"
-        )
-
         response_start = timestamps.get(
             "response_start"
         )
 
         ttfb = None
 
-        # Both timestamps must be observed.
-        # Zero timestamps represent unavailable browser data.
+        # Navigation TTFB is measured from the navigation start
+        # to the first response byte. This includes exposed redirect,
+        # connection and request setup time, not only server wait time.
 
         if (
-            request_start is not None
-            and response_start is not None
-            and request_start > start
+            response_start is not None
             and response_start > start
-            and response_start >= request_start
         ):
 
             ttfb = round(
-                response_start - request_start,
+                response_start - start,
                 DEFAULT_ROUND_DIGITS,
             )
 
@@ -1404,7 +1398,7 @@ class PerformanceAnalyzer:
                 source="browser_navigation_timing",
                 confidence="high",
                 limitations=[
-                    "Browser navigation TTFB is based on available requestStart and responseStart timestamps."
+                    "Browser navigation TTFB is based on navigation startTime and responseStart; exposed redirect and connection setup time is included."
                 ],
             )
 
@@ -2353,6 +2347,8 @@ class PerformanceAnalyzer:
         # UNWRAP PAGEDATARESULT
         # ----------------------------------------------------
 
+        diagnostic_start = len(self._diagnostics)
+
         wrapper = page
 
         page = get_value(
@@ -2768,9 +2764,7 @@ class PerformanceAnalyzer:
             measurement_coverage=coverage,
             diagnostics=[
                 item.to_dict()
-                for item in self._diagnostics
-                if item.page_url == page_url
-                or item.page_url is None
+                for item in self._diagnostics[diagnostic_start:]
             ],
             measurement_context=context_result,
         )
@@ -2884,25 +2878,30 @@ class PerformanceAnalyzer:
 
         self._diagnostics = []
 
-        page_records = list(
-            pages
-        )
+        page_records = []
 
-        if len(page_records) > self.max_pages:
+        page_limit_exceeded = False
+
+        for page in pages:
+
+            if len(page_records) >= self.max_pages:
+
+                page_limit_exceeded = True
+                break
+
+            page_records.append(page)
+
+        if page_limit_exceeded:
 
             self._add_diagnostic(
                 "page_limit_exceeded",
                 "warning",
                 "Page records exceeded the configured maximum.",
                 evidence={
-                    "observed": len(page_records),
+                    "observed_at_least": self.max_pages + 1,
                     "maximum": self.max_pages,
                 },
             )
-
-            page_records = page_records[
-                :self.max_pages
-            ]
 
         page_results = []
 
