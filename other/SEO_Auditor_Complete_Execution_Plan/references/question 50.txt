@@ -1,0 +1,205 @@
+Absolutely. Let's freeze the discussion here and document the decisions we've made.
+
+I've excluded Question 51 (Forms and Conversion Element Intelligence), as requested.
+
+Below is the complete list of **50 agreed decisions** for your SEO auditing platform. This will become our initial product requirements document before development begins.
+
+# SEO Intelligence Platform — Agreed Requirements
+
+# 50 / 50
+
+**Requirements agreed**
+
+Product direction established (Scope agreed)
+
+50 decisions documented. No development changes have been made yet.
+
+## 1. Core application and architecture
+
+| No. | Requirement                    | Agreed decision                                                                  |
+| --- | ------------------------------ | -------------------------------------------------------------------------------- |
+| 1   | Dashboard access               | Both direct HTML opening and local server mode                                   |
+| 2   | Word report                    | Professional executive summary + complete detailed findings and appendices       |
+| 3   | Audit retention                | Keep every audit, with historical archive and manual deletion                    |
+| 4   | Content storage and viewing    | Rich-text content in dashboard + downloadable content files                      |
+| 5   | Excel reporting                | Professional workbook with summary, dedicated worksheets, filters and formatting |
+| 6   | Large dataset handling         | Hybrid loading, pagination and on-demand detailed records                        |
+| 7   | Dashboard design               | Professional SEO intelligence interface; no AI slop                              |
+| 8   | Terminal configuration         | Simple mode + advanced configuration                                             |
+| 9   | JavaScript rendering           | Both raw HTML and rendered browser extraction                                    |
+| 10  | Duplicate content intelligence | Exact, near-duplicate, semantic similarity and cannibalisation investigation     |
+
+## 2. Keyword and content intelligence
+
+| No. | Requirement                | Agreed decision                                                        |
+| --- | -------------------------- | ---------------------------------------------------------------------- |
+| 11  | Keyword intelligence       | Full keyword analysis + optional GSC integration                       |
+| 12  | Page content presentation  | Rich-text reader + technical HTML inspection                           |
+| 13  | URL discovery              | Universal discovery: sitemaps, internal links, custom sources and more |
+| 14  | Issue prioritisation       | Intelligent severity, impact, evidence and recommended actions         |
+| 15  | Data storage               | SQLite + JSON + normal content folders                                 |
+| 16  | Google integrations        | Optional Google Search Console + GA4                                   |
+| 17  | Automated scheduled audits | Manual audits only                                                     |
+| 18  | Crawl limits               | Flexible page limits, depth and URL inclusion/exclusion                |
+| 19  | Authenticated crawling     | Publicly accessible pages only                                         |
+| 20  | Screenshots                | Optional screenshots for selected pages or entire crawls               |
+
+## 3. Technical and website quality intelligence
+
+| No. | Requirement          | Agreed decision                                                            |
+| --- | -------------------- | -------------------------------------------------------------------------- |
+| 21  | Performance analysis | Basic checks across pages + optional advanced Core Web Vitals testing      |
+| 22  | Structured data      | Full Schema.org intelligence and validation                                |
+| 23  | External links       | Advanced external link intelligence                                        |
+| 24  | Website architecture | Full website hierarchy, click depth, orphan pages and linking structure    |
+| 25  | Page classification  | Hybrid intelligent classification using URLs, HTML, schema and CMS signals |
+| 26  | Content quality      | Full content quality intelligence                                          |
+| 27  | Accessibility        | Advanced accessibility intelligence, including WCAG 2.2 checks             |
+| 28  | Security             | Passive website security diagnostics                                       |
+| 29  | International SEO    | Full international SEO and hreflang intelligence                           |
+| 30  | Competitor analysis  | Not included                                                               |
+
+## 4. Recommendations and reporting
+
+| No. | Requirement                | Agreed decision                                                       |
+| --- | -------------------------- | --------------------------------------------------------------------- |
+| 31  | SEO recommendations        | Intelligent recommendations, with optional AI assistance              |
+| 32  | Report downloads           | Complete, individual and filtered exports in multiple formats         |
+| 33  | Crawl diagnostics          | Complete failure reporting, retries and coverage information          |
+| 34  | Dynamic content discovery  | JavaScript pagination, Load More, infinite scrolling and lazy loading |
+| 35  | Sitemap analysis           | Full Sitemap Intelligence                                             |
+| 36  | JavaScript SEO             | Full JavaScript SEO Intelligence                                      |
+| 37  | Mobile SEO                 | Full Mobile SEO Intelligence                                          |
+| 38  | HTML and DOM inspection    | Full HTML Intelligence                                                |
+| 39  | Automatic change detection | Not included                                                          |
+| 40  | Redirect analysis          | Full Redirect Intelligence                                            |
+
+## 5. Advanced website auditing capabilities
+
+| No. | Requirement                   | Agreed decision                              |
+| --- | ----------------------------- | -------------------------------------------- |
+| 41  | Robots.txt and crawl controls | Full Crawl-Control Intelligence              |
+| 42  | HTTP and page status          | Full HTTP and Page Health Intelligence       |
+| 43  | Content inventory             | Full searchable Content Intelligence Library |
+| 44  | Page comparison               | Full Page Comparison Intelligence            |
+| 45  | Image analysis                | Full Image Intelligence                      |
+| 46  | Video and media               | Full Media Intelligence                      |
+| 47  | Resource analysis             | Full Resource Intelligence                   |
+| 48  | Navigation analysis           | Full Navigation Intelligence                 |
+| 49  | Blog analysis                 | Full Publishing Intelligence                 |
+| 50  | E-commerce analysis           | Full E-commerce Intelligence                 |
+
+---
+
+# 6. The complete product vision
+
+Based on these 50 decisions, I would divide the eventual platform into these major modules.
+
+# SEO Intelligence Platform
+
+Proposed functional architecture
+
+01
+
+**Crawler & Discovery**
+
+Universal crawling, URL discovery, rendering and crawl diagnostics.
+
+02
+
+**Page SEO**
+
+Titles, descriptions, headings, canonicals, robots and HTTP status.
+
+03
+
+**Internal & External Links**
+
+Link relationships, anchor text, broken links and architecture.
+
+04
+
+**Content Intelligence**
+
+Full extraction, rich-text reading, duplicate detection and comparison.
+
+05
+
+**Image & Media**
+
+Image, video, audio and document resource analysis.
+
+06
+
+**Technical SEO**
+
+JavaScript, sitemaps, redirects, indexability and structured data.
+
+07
+
+**Content & Keyword Intelligence**
+
+Topics, keyword mapping, content quality and cannibalisation.
+
+08
+
+**E-commerce & Publishing**
+
+Products, collections, blogs, articles and CMS-specific extraction.
+
+09
+
+**Performance & Accessibility**
+
+Core Web Vitals, mobile, WCAG and resource diagnostics.
+
+10
+
+**Security & International SEO**
+
+Passive security diagnostics, language and regional targeting.
+
+11
+
+**Reporting & Exports**
+
+Dashboard, Excel, Word, PDF, CSV, JSON and complete ZIP.
+
+# 7. Important implementation principles
+
+There are a few things I want preserved throughout development.
+
+1. **One audit, one source of truth:** Dashboard, Excel and Word must use the same audit records.
+2. **No lost data:** Technical extraction information must remain available, even if the specialist-facing dashboard simplifies it.
+3. **No false SEO errors:** Extraction failures must never become confirmed missing metadata or other SEO problems.
+4. **Platform independence:** Shopify, WordPress, WooCommerce and custom websites must all be supported.
+5. **Terminal-first:** The tool remains a locally operated terminal application.
+6. **Lightweight infrastructure:** Avoid unnecessary servers, paid services and complicated installations.
+7. **Professional interface:** Clear information, useful tables and actual evidence instead of decorative statistics.
+8. **Complete exports:** The downloadable package must preserve the audit information.
+
+## 8. What we have not decided yet
+
+These 50 decisions establish the direction, but they do not mean every technical detail is finalised.
+
+We still need to discuss:
+
+- Exact programming languages and libraries.
+- React + Vite versus retaining Vanilla JS.
+- How the central audit data schema will work.
+- How the extraction engine will be extended.
+- The exact Excel worksheet structure.
+- The Word report layout.
+- Dashboard navigation and individual screen designs.
+- Storage optimisation for large audits.
+- The development sequence and testing strategy.
+
+We should settle these before changing your existing scripts.
+
+---
+
+**My recommendation:** Save this list as our agreed product scope. Don't start implementing all 50 requirements simultaneously. First inspect the existing codebase, map its current capabilities against these requirements, and identify what we can preserve, repair, extend and build from scratch.
+
+The goal remains unchanged: **Build a comprehensive, platform-independent SEO auditing tool that gives an SEO executive a complete, understandable picture of a website without having to manually investigate every page.**
+
+Reload response
