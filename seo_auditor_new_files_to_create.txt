@@ -27,7 +27,7 @@ C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\App.tsx - done
 C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\app\providers.tsx - done
 C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\app\router.tsx - done
 C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\lib\api-client.ts - done
-C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\lib\query-client.ts
+C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\lib\query-client.ts - done
 C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\lib\utils.ts
 C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\stores\ui-store.ts
 C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\types\api.ts

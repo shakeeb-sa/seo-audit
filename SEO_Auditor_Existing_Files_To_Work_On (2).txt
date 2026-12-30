@@ -1,0 +1,563 @@
+SEO AUDITOR — EXISTING FILES THAT STILL NEED WORK
+================================================
+
+Comparison basis:
+- Current source: seo-audit-current.zip
+- Plan: SEO_Auditor_Complete_Execution_Plan.zip
+- Main plan reference: EXISTING FILE ACTIONS and EXECUTION ORDER worksheets,
+  plus the plan's file specifications and acceptance requirements.
+
+IMPORTANT STATUS LIMITATION
+---------------------------
+The current ZIP contains the latest files, but it does not contain a complete
+Git history or a before/after diff. Therefore, this document does NOT claim
+which exact edits were personally made by the user. "Implemented" means the
+relevant implementation is visible in the current code. "Remaining" means
+the current code still appears to miss a requirement, integration or
+verification item in the plan.
+
+UNIT TESTS
+----------
+As requested, this project will NOT create or write unit tests. No unit-test
+files, test folders, or unit-test tasks are included below. Where the plan
+requires confidence checks, use manual execution and inspection instead.
+
+This register contains only paths that currently exist in seo-audit-current.zip.
+It does not include new files that are absent from the current codebase.
+
+
+PHASES 1–2 — DEPENDENCIES AND CONFIGURATION
+-------------------------------------------
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\requirements.txt
+STATUS: PARTIAL — python-dotenv and langdetect are now declared, but FastAPI, Uvicorn, python-docx and ReportLab are still missing for the API and report generators.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\pyproject.toml
+STATUS: INCOMPLETE — package discovery currently omits api, domain, integrations, platforms and services. Update packaging so the new architecture is included.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\.env.example
+STATUS: INCOMPLETE — it still describes the earlier configuration and does not document the new local API/archive/evidence settings or optional GSC/GA4 environment configuration.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\config\defaults.py
+STATUS: PARTIAL — crawl, browser, reporting and logging defaults exist, but planned audit archive, SQLite, local API, task/progress and evidence-retention defaults are not present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\config\settings.py
+STATUS: PARTIAL — the existing Pydantic settings and CLI > environment > defaults precedence are present. Add validated settings for archive/storage, API host/port, evidence retention and related application services.
+
+
+PHASES 4–5 — CRAWLER AND EXTRACTION
+-----------------------------------
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\crawler\renderer.py
+STATUS: PARTIAL — Playwright rendering and browser telemetry are implemented. Controlled JavaScript pagination, Load More/infinite-scroll interactions and consistent raw-versus-rendered evidence integration remain to be completed or explicitly ruled out.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\extraction\content.py
+STATUS: PARTIAL — content extraction exists. Standardise structured rich-content blocks, visible/hidden state, language and evidence references for the reader and exports.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\extraction\custom.py
+STATUS: INCOMPLETE — CSS/XPath/Regex extraction exists, but the plan's isolated custom-JavaScript extraction, execution limits, preview/status handling and reusable-rule integration are not established.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\extraction\page_data.py
+STATUS: PARTIAL — canonical Pydantic extraction records and extractor states already exist. Finish the adapter between these records, the domain page contracts and SQLite persistence without losing legacy payloads or provenance.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\extraction\pagination.py
+STATUS: INCOMPLETE — static rel=next/prev and Link-header analysis exists. Dynamic pagination discovery signals and controlled renderer interaction are still outstanding.
+
+
+PHASE 5 — ANALYSIS AND FINDING CORRECTNESS
+------------------------------------------
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\content_analysis.py
+STATUS: PARTIAL — content length, readability and similarity foundations exist. Extend the content-quality/topic/keyword/freshness signals and make evidence and confidence explicit.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\duplicates.py
+STATUS: PARTIAL — exact and near-duplicate detection with MinHash/LSH support exists. Complete paragraph-level grouping and optional local semantic-tier orchestration; do not replace the existing duplicate engine.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\internal_links.py
+STATUS: PARTIAL — graph metrics, orphan candidates, crawl depth and PageRank-style analysis exist. Complete/verify click-depth, link distribution and navigation-relationship evidence.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\performance.py
+STATUS: PARTIAL — lab/field provenance and metric distinctions are already present. Complete the explicit mobile profile and measured/estimated/unsupported states; never infer field CWV from lab data.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\issue_engine.py
+STATUS: INCOMPLETE — the current engine contains a limited starter rule set (approximately 25 RuleDefinition entries), not full coverage of the plan's 310 checklist checks. Expand rule coverage and map each rule to its checklist ID and required evidence.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\finding_normalizer.py
+STATUS: PARTIAL — the issue/observation/opportunity/diagnostic classification engine exists, but it is not connected to the current CLI analysis workflow and HTML report path.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\content_similarity.py
+STATUS: PARTIAL — paragraph-overlap and page-similarity structures exist. Finish optional local semantic-tier orchestration and connect the results to the duplicate/finding pipeline.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\keyword_intelligence.py
+STATUS: PARTIAL — keyword/topic extraction and mapping logic exists. Connect it to the crawl analysis pipeline and optional Search Console evidence without making GSC mandatory.
+
+
+PHASES 2–7 — STORAGE AND REPORTING INTEGRATION
+----------------------------------------------
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\data_manager.py
+STATUS: INCOMPLETE — retain this as the compatibility/assembly layer, but add the controlled bridge from the current in-memory datasets to the SQLite repositories. The active CLI still follows the legacy DataManager path.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\reporting\charts.py
+STATUS: PARTIAL — chart-data preparation exists. Align summaries and chart categories with canonical findings and the 35-category checklist identifiers.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\reporting\excel_report.py
+STATUS: INCOMPLETE — the Excel presentation/styling generator exists, but it must consume the shared canonical query data and meet the planned category worksheet, summary, data-dictionary and export-reconciliation requirements.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\reporting\html_report.py
+STATUS: INCOMPLETE — the current actionable-issue classifier still rejects the CLI's default record_type='analysis_result'. Connect FindingNormalizer and the canonical issue classification so analysis records are not silently miscounted. Keep this report as a fallback until React parity is achieved.
+
+
+PHASES 8–10 — FRONTEND AND LOCAL APPLICATION
+--------------------------------------------
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\app\router.tsx
+STATUS: INCOMPLETE — the route list currently renders RoutePlaceholder components rather than the feature pages. It also imports AppShell, which is absent from the current ZIP. Replace placeholders as the shared shell and feature pages are implemented.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\lib\api-client.ts
+STATUS: PARTIAL — a central API client and endpoint helpers exist. Align request/response types with the Python API contracts and the planned frontend/src/types/api.ts; avoid leaving feature pages dependent on unknown response shapes.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\cli\arguments.py
+STATUS: INCOMPLETE — the parser currently exposes crawl and report commands. Add the planned local dashboard/launcher and open-existing-audit options while preserving the current commands.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\cli\commands.py
+STATUS: INCOMPLETE — the active workflow still assembles data through DataManager, calls the legacy analyzers and generates the legacy Excel/HTML reports. Integrate canonical records, issue_engine/finding_normalizer, SQLite archive, services and unified exports incrementally.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\audit.py
+STATUS: INCOMPLETE — the entry point currently validates the Python environment and dispatches CLI execution. Extend it to support the local application/launcher lifecycle without breaking crawl and report commands.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\README.md
+STATUS: OUTSTANDING — the current documentation is stale relative to the architecture now present. Update only after the actual install, crawl, archive, reopen, dashboard and export workflows have been manually verified.
+
+
+EXISTING FILES WITH SUBSTANTIAL IMPLEMENTATION ALREADY PRESENT
+==============================================================
+Do not rewrite these files from scratch. Their main foundations are visible
+in the current ZIP. The remaining action is targeted manual validation and,
+where stated, integration with the canonical data/service workflow.
+
+
+CRAWLER FOUNDATION
+------------------
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\crawler\discovery.py
+IMPLEMENTATION FOUND: Sitemap/robots/internal-link/Shopify discovery and discovery diagnostics are present. Manually verify discovery-source preservation and its handoff to the URL manager and archive.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\crawler\fetcher.py
+IMPLEMENTATION FOUND: HTTPX fetching, redirects, retries/backoff, response limits, timings and diagnostics are present. Manually verify the fetch results are preserved through page assembly.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\crawler\scheduler.py
+IMPLEMENTATION FOUND: Queueing, concurrency, per-host limits, robots/scope checks, adaptive concurrency and crawl lifecycle controls are present. Verify the full crawl workflow uses these controls.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\crawler\url_manager.py
+IMPLEMENTATION FOUND: URL normalization, scope rules, crawl-trap detection and URL lifecycle states are present. Verify parent/discovery provenance survives persistence.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\crawler\robots.py
+IMPLEMENTATION FOUND: Keep the existing robots policy implementation. Preserve its safe default and manually verify the crawler's respect/ignore configuration.
+
+
+EXTRACTION FOUNDATION
+---------------------
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\extraction\headings.py
+IMPLEMENTATION FOUND: H1–H6 extraction is present. Manually verify canonical field mapping and empty/multiple-heading states.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\extraction\hreflang.py
+IMPLEMENTATION FOUND: Hreflang extraction is present. Manually verify language/region codes, reciprocal relationships and evidence.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\extraction\images.py
+IMPLEMENTATION FOUND: Image extraction is present. Manually verify missing versus empty alt, image anchors, dimensions/srcset and status evidence.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\extraction\links.py
+IMPLEMENTATION FOUND: Link extraction is present. Manually verify source/destination, anchor text, rel, placement, internal/external and status states.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\extraction\metadata.py
+IMPLEMENTATION FOUND: Metadata extraction is present. Verify missing/empty/multiple/duplicate states and exposure in the page profile.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\extraction\resources.py
+IMPLEMENTATION FOUND: Resource inventory extraction is present. Verify MIME/type/size/status/timing/third-party and page-resource relationships.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\extraction\schema.py
+IMPLEMENTATION FOUND: Structured-data extraction is present. Verify JSON-LD/Microdata/RDFa nested entities, parse errors and evidence.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\extraction\technical.py
+IMPLEMENTATION FOUND: Technical HTML/HTTP extraction is present. Verify X-Robots, canonical, meta refresh and raw/rendered comparison fields.
+
+
+ANALYSIS FOUNDATION
+-------------------
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\accessibility.py
+IMPLEMENTATION FOUND: Axe integration, violations/passes/incomplete results and provenance structures are present. Manually verify lifecycle and ensure the UI never claims WCAG certification.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\canonicals.py
+IMPLEMENTATION FOUND: Canonical declaration/target analysis is present. Manually verify target status, redirects, loops and finding integration.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\diagnostics.py
+IMPLEMENTATION FOUND: Structured diagnostic collection is present. Keep diagnostics separate from confirmed SEO issues and preserve failure/partial states.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\indexability.py
+IMPLEMENTATION FOUND: Robots/noindex/X-Robots and HTTP indexability logic is present. Manually verify precedence and unknown states.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\analysis\security.py
+IMPLEMENTATION FOUND: Passive security-header/cookie/resource analysis is present. Keep it passive; do not add exploit or penetration-testing behaviour.
+
+
+STORAGE, API AND APPLICATION ARCHITECTURE ALREADY CREATED
+---------------------------------------------------------
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\common.py
+IMPLEMENTATION FOUND: Canonical shared types/enums are present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\audit.py
+IMPLEMENTATION FOUND: Audit contract is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\page.py
+IMPLEMENTATION FOUND: Canonical page contract is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\link.py
+IMPLEMENTATION FOUND: Canonical link contract is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\finding.py
+IMPLEMENTATION FOUND: Canonical finding contract is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\diagnostic.py
+IMPLEMENTATION FOUND: Canonical diagnostic contract is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\domain\extraction.py
+IMPLEMENTATION FOUND: Canonical extraction/provenance contract is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\sqlite_store.py
+IMPLEMENTATION FOUND: SQLite connection, transaction, migration and backup foundation is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\audit_archive.py
+IMPLEMENTATION FOUND: Per-audit archive/manifest/evidence-folder foundation is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\migrations\001_initial_schema.sql
+IMPLEMENTATION FOUND: Initial relational schema is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\repositories\__init__.py
+IMPLEMENTATION FOUND: Repository package is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\repositories\audits.py
+IMPLEMENTATION FOUND: Audit repository is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\repositories\pages.py
+IMPLEMENTATION FOUND: Page repository is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\repositories\links.py
+IMPLEMENTATION FOUND: Link repository is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\repositories\resources.py
+IMPLEMENTATION FOUND: Resource repository is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\repositories\findings.py
+IMPLEMENTATION FOUND: Finding repository is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\storage\repositories\diagnostics.py
+IMPLEMENTATION FOUND: Diagnostic repository is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\services\__init__.py
+IMPLEMENTATION FOUND: Service package is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\services\audit_service.py
+IMPLEMENTATION FOUND: Audit lifecycle service is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\services\task_manager.py
+IMPLEMENTATION FOUND: Background task/progress/cancellation manager is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\services\query_service.py
+IMPLEMENTATION FOUND: Shared query service is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\services\search_service.py
+IMPLEMENTATION FOUND: Search service is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\services\export_service.py
+IMPLEMENTATION FOUND: Export job service is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\__init__.py
+IMPLEMENTATION FOUND: API package is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\app.py
+IMPLEMENTATION FOUND: FastAPI application factory, local-access protections and frontend mount logic are present; connect it to the launcher and manually verify the built frontend path.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\dependencies.py
+IMPLEMENTATION FOUND: Repository/service dependency wiring is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\events.py
+IMPLEMENTATION FOUND: SSE/event broker foundation is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\__init__.py
+IMPLEMENTATION FOUND: Route package is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\audits.py
+IMPLEMENTATION FOUND: Audit lifecycle routes are present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\pages.py
+IMPLEMENTATION FOUND: Page routes are present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\links.py
+IMPLEMENTATION FOUND: Link routes are present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\resources.py
+IMPLEMENTATION FOUND: Resource routes are present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\findings.py
+IMPLEMENTATION FOUND: Finding routes are present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\diagnostics.py
+IMPLEMENTATION FOUND: Diagnostic routes are present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\search.py
+IMPLEMENTATION FOUND: Search route is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\exports.py
+IMPLEMENTATION FOUND: Export routes are present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\api\routes\settings.py
+IMPLEMENTATION FOUND: Settings routes are present.
+
+
+PLATFORM AND OPTIONAL INTEGRATION MODULES ALREADY CREATED
+---------------------------------------------------------
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\platforms\__init__.py
+IMPLEMENTATION FOUND: Platform adapter package is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\platforms\base.py
+IMPLEMENTATION FOUND: Adapter contract is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\platforms\detector.py
+IMPLEMENTATION FOUND: Platform detection foundation is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\platforms\generic.py
+IMPLEMENTATION FOUND: Generic fallback adapter is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\platforms\wordpress.py
+IMPLEMENTATION FOUND: WordPress adapter is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\platforms\woocommerce.py
+IMPLEMENTATION FOUND: WooCommerce adapter is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\platforms\shopify.py
+IMPLEMENTATION FOUND: Shopify adapter is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\integrations\__init__.py
+IMPLEMENTATION FOUND: Integration package is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\integrations\google_auth.py
+IMPLEMENTATION FOUND: Google authentication foundation is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\integrations\search_console.py
+IMPLEMENTATION FOUND: Optional Search Console integration is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\integrations\analytics.py
+IMPLEMENTATION FOUND: Optional GA4 integration is present.
+
+
+REPORTING ADDITIONS ALREADY CREATED
+-----------------------------------
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\reporting\export_manager.py
+IMPLEMENTATION FOUND: Unified export orchestration/manifest foundation is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\reporting\static_dashboard.py
+IMPLEMENTATION FOUND: Direct-open static dashboard generation is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\reporting\docx_report.py
+IMPLEMENTATION FOUND: DOCX report generator is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\reporting\pdf_report.py
+IMPLEMENTATION FOUND: PDF report generator is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\reporting\zip_report.py
+IMPLEMENTATION FOUND: ZIP export generator and verification helpers are present.
+
+
+FRONTEND FOUNDATION ALREADY CREATED
+-----------------------------------
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\frontend\package.json
+IMPLEMENTATION FOUND: React/Vite dependencies and scripts are present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\frontend\vite.config.ts
+IMPLEMENTATION FOUND: Local Vite host and API proxy are present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\frontend\tsconfig.json
+IMPLEMENTATION FOUND: Strict TypeScript configuration is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\frontend\index.html
+IMPLEMENTATION FOUND: Frontend HTML entry is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\main.tsx
+IMPLEMENTATION FOUND: React bootstrap/providers are present; it imports globals.css, which is a missing new file rather than an existing file to modify.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\App.tsx
+IMPLEMENTATION FOUND: Application root is present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\app\providers.tsx
+IMPLEMENTATION FOUND: React Query, router and notification providers are present.
+
+
+C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\lib\query-client.ts
+IMPLEMENTATION FOUND: Shared TanStack Query client is present.
+
+
+EXISTING FILES TO PRESERVE — NO FEATURE WORK PLANNED
+====================================================
+These paths exist in the current ZIP but the plan says to preserve them,
+or they are package markers/utilities with no planned feature changes.
+They are intentionally NOT included in the work queue:
+
+- .gitignore (the current file already covers Python caches, virtual
+  environments, node_modules, frontend build output and local secrets).
+- cli/__init__.py
+- config/__init__.py
+- crawler/__init__.py
+- extraction/__init__.py
+- analysis/__init__.py
+- storage/__init__.py
+- reporting/__init__.py
+- utils/__init__.py
+- utils/logging.py
+- utils/normalization.py
+- utils/validators.py
+- reporting/templates/dashboard.html (preserve as the legacy fallback
+  until React parity is manually confirmed).
+- extraction/forms.py (explicitly out of scope; do not add a Forms or
+  Conversion audit feature and do not delete the compatibility extractor).
+
+Do not edit generated output/*.xlsx, output/dashboard.html,
+output/dashboard_data/*.json, output/excel_companions/*.json or
+logs/seo_auditor.log as source files. Preserve them as supplied sample
+and regression evidence.
+
+
+RECOMMENDED WORK ORDER
+======================
+1. requirements.txt
+2. pyproject.toml
+3. config/defaults.py
+4. config/settings.py
+5. .env.example
+6. extraction/page_data.py
+7. storage/data_manager.py
+8. cli/commands.py — connect canonical extraction, SQLite, findings and services
+9. analysis/issue_engine.py — expand beyond the current starter rule set
+10. analysis/finding_normalizer.py — connect classification to the active workflow
+11. reporting/html_report.py — fix the current analysis_result/actionable-issue mismatch
+12. reporting/excel_report.py and reporting/charts.py — unify reporting data
+13. crawler/renderer.py and extraction/pagination.py — dynamic rendering/discovery
+14. remaining extraction and analysis extensions/validation listed above
+15. frontend/src/app/router.tsx and frontend/src/lib/api-client.ts
+16. cli/arguments.py, audit.py and launcher integration
+17. README.md after the real workflow is manually verified
+
+No unit tests or automated unit-test files are to be created. Use manual
+smoke checks, real sample audits and visual/export inspection as appropriate.

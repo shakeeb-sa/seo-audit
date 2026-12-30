@@ -1,0 +1,558 @@
+
+/**
+ * SEO Auditor — Global Design System
+ *
+ * Phase 8: React Foundation & Design System
+ * Tailwind CSS 4 + Vite + React 19
+ *
+ * Design direction:
+ * - Professional SEO intelligence interface
+ * - Light mode only
+ * - Neutral slate-based surfaces
+ * - Accessible interactions
+ * - Consistent visual hierarchy
+ */
+
+/* ==========================================================
+   1. TAILWIND CSS 4 ENTRY
+   ========================================================== */
+
+@import "tailwindcss";
+
+
+/* ==========================================================
+   2. GLOBAL DESIGN TOKENS
+   ========================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* Application surfaces */
+
+  --background: #f8fafc;
+  --foreground: #0f172a;
+
+  --surface: #ffffff;
+  --surface-secondary: #f8fafc;
+  --surface-tertiary: #f1f5f9;
+  --surface-hover: #f1f5f9;
+
+  /* Primary brand */
+
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-active: #1e40af;
+  --primary-foreground: #ffffff;
+  --primary-subtle: #eff6ff;
+
+  /* Secondary and muted */
+
+  --secondary: #f1f5f9;
+  --secondary-hover: #e2e8f0;
+  --secondary-foreground: #334155;
+
+  --muted: #f1f5f9;
+  --muted-foreground: #64748b;
+
+  --accent: #eff6ff;
+  --accent-foreground: #1d4ed8;
+
+  /* Borders and inputs */
+
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+
+  --input: #cbd5e1;
+  --input-background: #ffffff;
+
+  --ring: #3b82f6;
+
+  /* Status colours */
+
+  --success: #15803d;
+  --success-foreground: #ffffff;
+  --success-subtle: #f0fdf4;
+  --success-border: #bbf7d0;
+
+  --warning: #b45309;
+  --warning-foreground: #ffffff;
+  --warning-subtle: #fffbeb;
+  --warning-border: #fde68a;
+
+  --danger: #dc2626;
+  --danger-foreground: #ffffff;
+  --danger-subtle: #fef2f2;
+  --danger-border: #fecaca;
+
+  --info: #0369a1;
+  --info-foreground: #ffffff;
+  --info-subtle: #f0f9ff;
+  --info-border: #bae6fd;
+
+  /* SEO finding severity */
+
+  --severity-critical: #991b1b;
+  --severity-high: #dc2626;
+  --severity-medium: #d97706;
+  --severity-low: #2563eb;
+  --severity-info: #64748b;
+
+  /* Sidebar */
+
+  --sidebar-background: #ffffff;
+  --sidebar-foreground: #334155;
+  --sidebar-border: #e2e8f0;
+
+  --sidebar-item-hover: #f1f5f9;
+  --sidebar-item-active: #eff6ff;
+  --sidebar-item-active-foreground: #1d4ed8;
+
+  /* Header */
+
+  --header-background: #ffffff;
+  --header-border: #e2e8f0;
+
+  /* Charts */
+
+  --chart-1: #2563eb;
+  --chart-2: #0891b2;
+  --chart-3: #16a34a;
+  --chart-4: #d97706;
+  --chart-5: #9333ea;
+  --chart-6: #e11d48;
+
+  /* Internal typography tokens */
+
+  --font-family-sans:
+    Inter,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+
+  --font-family-mono:
+    "SFMono-Regular",
+    Consolas,
+    "Liberation Mono",
+    monospace;
+
+  /* Layout dimensions */
+
+  --sidebar-width: 264px;
+  --sidebar-collapsed-width: 72px;
+  --header-height: 64px;
+
+  --content-max-width: 1600px;
+
+  /* Internal radius tokens */
+
+  --radius-token-sm: 0.375rem;
+  --radius-token-md: 0.5rem;
+  --radius-token-lg: 0.75rem;
+  --radius-token-xl: 1rem;
+  --radius-token-2xl: 1.25rem;
+
+  /* Shadows */
+
+  --shadow-card:
+    0 1px 2px rgb(15 23 42 / 0.04),
+    0 1px 3px rgb(15 23 42 / 0.06);
+
+  --shadow-dropdown:
+    0 4px 6px -1px rgb(15 23 42 / 0.08),
+    0 10px 20px -5px rgb(15 23 42 / 0.08);
+
+  --shadow-modal:
+    0 20px 25px -5px rgb(15 23 42 / 0.12),
+    0 8px 10px -6px rgb(15 23 42 / 0.08);
+
+  /* Transitions */
+
+  --transition-fast: 120ms ease;
+  --transition-normal: 180ms ease;
+  --transition-slow: 240ms ease;
+}
+
+
+/* ==========================================================
+   3. TAILWIND THEME MAPPING
+   ========================================================== */
+
+@theme inline {
+  /* Font families */
+
+  --font-sans: var(--font-family-sans);
+  --font-mono: var(--font-family-mono);
+
+  /* Application colours */
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+
+  --color-surface: var(--surface);
+  --color-surface-secondary: var(--surface-secondary);
+  --color-surface-tertiary: var(--surface-tertiary);
+
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Status colours */
+
+  --color-success: var(--success);
+  --color-success-subtle: var(--success-subtle);
+
+  --color-warning: var(--warning);
+  --color-warning-subtle: var(--warning-subtle);
+
+  --color-danger: var(--danger);
+  --color-danger-subtle: var(--danger-subtle);
+
+  --color-info: var(--info);
+  --color-info-subtle: var(--info-subtle);
+
+  /* Severity */
+
+  --color-severity-critical: var(--severity-critical);
+  --color-severity-high: var(--severity-high);
+  --color-severity-medium: var(--severity-medium);
+  --color-severity-low: var(--severity-low);
+  --color-severity-info: var(--severity-info);
+
+  /* Navigation */
+
+  --color-sidebar-background: var(--sidebar-background);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+
+  --color-header-background: var(--header-background);
+  --color-header-border: var(--header-border);
+
+  /* Charts */
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+
+  /* Radii */
+
+  --radius-sm: var(--radius-token-sm);
+  --radius-md: var(--radius-token-md);
+  --radius-lg: var(--radius-token-lg);
+  --radius-xl: var(--radius-token-xl);
+  --radius-2xl: var(--radius-token-2xl);
+}
+
+
+/* ==========================================================
+   4. GLOBAL RESET AND BASE ELEMENTS
+   ========================================================== */
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    min-width: 320px;
+    min-height: 100%;
+    scroll-behavior: smooth;
+    background: var(--background);
+    color-scheme: light;
+  }
+
+  body {
+    min-width: 320px;
+    min-height: 100vh;
+    margin: 0;
+
+    background: var(--background);
+    color: var(--foreground);
+
+    font-family: var(--font-family-sans);
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.5;
+
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  #root {
+    width: 100%;
+    min-height: 100vh;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  input:disabled,
+  textarea:disabled,
+  select:disabled {
+    cursor: not-allowed;
+  }
+
+  img,
+  svg,
+  video,
+  canvas {
+    display: block;
+    max-width: 100%;
+  }
+
+  img {
+    height: auto;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    margin: 0;
+    color: var(--foreground);
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--font-family-mono);
+  }
+
+  code {
+    font-size: 0.9em;
+  }
+
+  pre {
+    overflow-x: auto;
+    font-size: 0.875rem;
+    line-height: 1.6;
+  }
+
+  table {
+    border-collapse: collapse;
+    border-spacing: 0;
+  }
+
+  ::selection {
+    background: #dbeafe;
+    color: #1e3a8a;
+  }
+}
+
+
+/* ==========================================================
+   5. ACCESSIBILITY AND FOCUS STATES
+   ========================================================== */
+
+@layer base {
+  :focus {
+    outline: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}
+
+
+/* ==========================================================
+   6. FORM CONTROL BASE STYLES
+   ========================================================== */
+
+@layer base {
+  input,
+  textarea,
+  select {
+    color: var(--foreground);
+    background-color: var(--input-background);
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #94a3b8;
+    opacity: 1;
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--primary);
+  }
+
+  input[type="search"]::-webkit-search-cancel-button {
+    cursor: pointer;
+  }
+
+  select {
+    max-width: 100%;
+  }
+}
+
+
+/* ==========================================================
+   7. REUSABLE APPLICATION UTILITIES
+   ========================================================== */
+
+@layer utilities {
+  .app-container {
+    width: 100%;
+    max-width: var(--content-max-width);
+    margin-inline: auto;
+  }
+
+  .app-card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-token-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-card);
+  }
+
+  .app-muted-text {
+    color: var(--muted-foreground);
+  }
+
+  .app-divider {
+    width: 100%;
+    height: 1px;
+    background: var(--border);
+  }
+
+  .app-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+  }
+
+  .app-scrollbar::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .app-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .app-scrollbar::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: #cbd5e1;
+    background-clip: padding-box;
+  }
+
+  .app-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+    background-clip: padding-box;
+  }
+}
+
+
+/* ==========================================================
+   8. MOTION AND REDUCED MOTION
+   ========================================================== */
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+/* ==========================================================
+   9. PRINT BASELINE
+   ========================================================== */
+
+@media print {
+  html,
+  body {
+    min-width: 0;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body {
+    font-size: 10pt;
+  }
+
+  button,
+  [data-no-print] {
+    display: none !important;
+  }
+
+  a {
+    color: #000000;
+    text-decoration: underline;
+  }
+
+  .app-card {
+    box-shadow: none;
+    break-inside: avoid;
+  }
+}
