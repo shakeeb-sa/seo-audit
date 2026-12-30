@@ -19,11 +19,11 @@ C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\components\layout\Hea
 C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\components\data-table\DataTable.tsx - done
 C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\components\data-table\DataTableToolbar.tsx - done
 C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\components\data-table\DataTablePagination.tsx - done
-C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\components\page-profile\PageProfile.tsx
-C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\components\page-profile\ContentReader.tsx
-C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\components\page-profile\HtmlInspector.tsx
-C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\features\overview\OverviewPage.tsx
-C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\features\crawl\CrawlPage.tsx
+C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\components\page-profile\PageProfile.tsx - done
+C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\components\page-profile\ContentReader.tsx - done
+C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\components\page-profile\HtmlInspector.tsx - done
+C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\features\overview\OverviewPage.tsx - done
+C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\features\crawl\CrawlPage.tsx - done
 C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\features\pages\PagesPage.tsx
 C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\features\metadata\MetadataPage.tsx
 C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\features\headings\HeadingsPage.tsx

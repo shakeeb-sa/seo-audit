@@ -1,5 +1,5 @@
-lets start generate the C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\components\page-profile\PageProfile.tsx so i can copy from here and paste there.
-generate it here and write down the list which files/phases we have complete and which remains
+lets start generate the C:\Users\computer lab\Desktop\audit\seo-audit\frontend\src\features\crawl\CrawlPage.tsx
+ so i can copy from here and paste there. generate it here and write down the list which files/phases we have complete and which remains
 read the SEO_Auditor_Complete_Execution_Plan.zip and seo-audit-current.zip
 
 write down proper file path and write down terminal run test command and also
