@@ -1,4 +1,4 @@
-lets start generate the C:\Users\computer lab\Desktop\audit\seo-audit\scripts\setup.py
+lets start generate the C:\Users\computer lab\Desktop\audit\seo-audit\scripts\launch.py
  so i can copy from here and paste there. generate it here and write down the list which files/phases we have complete and which remains
 read the SEO_Auditor_Complete_Execution_Plan.zip and seo-audit-current.zip
 
